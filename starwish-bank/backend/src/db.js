@@ -1,13 +1,23 @@
-// 数据库层：使用零原生编译依赖的 sql.js（WebAssembly 版 SQLite），每次写操作后持久化到 data/starwish.sqlite
+// 数据库层：优先连接 Supabase PostgreSQL（配置 DATABASE_URL 时），未配置时自动回退本地 sql.js（SQLite）
 const fs = require('fs');
 const path = require('path');
-const initSqlJs = require('sql.js');
+const { AsyncLocalStorage } = require('async_hooks');
+const dotenv = require('dotenv');
+
+// 同时兼容 backend/.env 与 starwish-bank/.env
+dotenv.config({ path: path.join(__dirname, '..', '.env') });
+dotenv.config({ path: path.join(__dirname, '..', '..', '.env') });
 
 const DATA_DIR = path.join(__dirname, '..', 'data');
 const DB_FILE = process.env.STARWISH_DB || path.join(DATA_DIR, 'starwish.sqlite');
+const DATABASE_URL = (process.env.DATABASE_URL || '').trim();
+const IS_PG = Boolean(DATABASE_URL);
 
-let db = null;
-let inTx = false;
+const txStorage = new AsyncLocalStorage();
+
+let pool = null;
+let sqliteDb = null;
+let inSqliteTx = false;
 
 function pad(n) {
   return String(n).padStart(2, '0');
@@ -22,16 +32,66 @@ function now() {
 function today() {
   return now().slice(0, 10);
 }
+function getMode() {
+  return IS_PG ? 'supabase-postgres' : 'sqlite';
+}
 
-function save() {
-  if (!db) return;
+// ---------- PostgreSQL SQL 适配辅助 ----------
+const NO_ID_TABLES = new Set(['chat_room_members', 'friend_stats', 'settings']);
+
+function toPgSql(sql) {
+  let out = '';
+  let idx = 1;
+  let inSingle = false;
+  for (let i = 0; i < sql.length; i++) {
+    const ch = sql[i];
+    if (ch === "'") {
+      out += ch;
+      if (inSingle && sql[i + 1] === "'") {
+        out += sql[i + 1];
+        i++;
+      } else {
+        inSingle = !inSingle;
+      }
+    } else if (ch === '?' && !inSingle) {
+      out += `$${idx++}`;
+    } else {
+      out += ch;
+    }
+  }
+  if (/^\s*INSERT\s+OR\s+IGNORE\s+INTO/i.test(out)) {
+    out = out.replace(/^\s*INSERT\s+OR\s+IGNORE\s+INTO/i, 'INSERT INTO');
+    if (!/\bON\s+CONFLICT\b/i.test(out)) {
+      out = `${out.trimEnd()} ON CONFLICT DO NOTHING`;
+    }
+  }
+  return out;
+}
+
+function withReturningId(sql) {
+  const m = sql.match(/^\s*INSERT\s+INTO\s+(?:public\.)?([a-zA-Z_][a-zA-Z0-9_]*)/i);
+  if (!m) return sql;
+  const table = m[1].toLowerCase();
+  if (NO_ID_TABLES.has(table) || /\bRETURNING\b/i.test(sql)) return sql;
+  return `${sql.trimEnd()} RETURNING id`;
+}
+
+// ---------- SQLite 持久化 ----------
+function saveSqlite() {
+  if (!sqliteDb) return;
   if (!fs.existsSync(path.dirname(DB_FILE))) fs.mkdirSync(path.dirname(DB_FILE), { recursive: true });
-  const data = db.export();
+  const data = sqliteDb.export();
   fs.writeFileSync(DB_FILE, Buffer.from(data));
 }
 
-function all(sql, params = []) {
-  const stmt = db.prepare(sql);
+// ---------- 统一异步查询接口 ----------
+async function all(sql, params = []) {
+  if (IS_PG) {
+    const client = txStorage.getStore() || pool;
+    const res = await client.query(toPgSql(sql), params);
+    return res.rows;
+  }
+  const stmt = sqliteDb.prepare(sql);
   try {
     stmt.bind(params);
     const rows = [];
@@ -42,35 +102,211 @@ function all(sql, params = []) {
   }
 }
 
-function get(sql, params = []) {
-  return all(sql, params)[0];
+async function get(sql, params = []) {
+  const rows = await all(sql, params);
+  return rows[0];
 }
 
-function run(sql, params = []) {
-  db.run(sql, params);
-  const id = get('SELECT last_insert_rowid() AS id').id;
-  const changes = db.getRowsModified();
-  if (!inTx) save();
-  return { lastInsertRowid: id, changes };
+async function run(sql, params = []) {
+  if (IS_PG) {
+    const client = txStorage.getStore() || pool;
+    const pgSql = withReturningId(toPgSql(sql));
+    const res = await client.query(pgSql, params);
+    return {
+      lastInsertRowid: res.rows && res.rows[0] && res.rows[0].id !== undefined ? Number(res.rows[0].id) : null,
+      changes: res.rowCount || 0,
+    };
+  }
+  sqliteDb.run(sql, params);
+  const idRow = await get('SELECT last_insert_rowid() AS id');
+  const changes = sqliteDb.getRowsModified();
+  if (!inSqliteTx) saveSqlite();
+  return { lastInsertRowid: idRow ? Number(idRow.id) : null, changes };
 }
 
-function transaction(fn) {
-  db.run('BEGIN');
-  inTx = true;
+async function transaction(fn) {
+  if (IS_PG) {
+    if (txStorage.getStore()) return fn();
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await txStorage.run(client, () => fn());
+      await client.query('COMMIT');
+      return result;
+    } catch (e) {
+      try { await client.query('ROLLBACK'); } catch (_) { /* ignore */ }
+      throw e;
+    } finally {
+      client.release();
+    }
+  }
+  if (inSqliteTx) return fn();
+  sqliteDb.run('BEGIN');
+  inSqliteTx = true;
   try {
-    const r = fn();
-    db.run('COMMIT');
-    inTx = false;
-    save();
+    const r = await fn();
+    sqliteDb.run('COMMIT');
+    inSqliteTx = false;
+    saveSqlite();
     return r;
   } catch (e) {
-    try { db.run('ROLLBACK'); } catch (_) { /* ignore */ }
-    inTx = false;
+    try { sqliteDb.run('ROLLBACK'); } catch (_) { /* ignore */ }
+    inSqliteTx = false;
     throw e;
   }
 }
 
-const SCHEMA = `
+const PG_SCHEMA = `
+CREATE TABLE IF NOT EXISTS public.families (
+  id INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+  name TEXT NOT NULL,
+  invite_code TEXT NOT NULL UNIQUE,
+  creator_id INTEGER,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS public.users (
+  id INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+  uid_code TEXT NOT NULL UNIQUE,
+  username TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('admin','child','parent','grandparent','friend')),
+  avatar TEXT NOT NULL,
+  password TEXT NOT NULL DEFAULT '1234',
+  bio TEXT,
+  family_id INTEGER REFERENCES public.families(id) ON DELETE SET NULL,
+  relation TEXT,
+  is_family_admin INTEGER NOT NULL DEFAULT 0,
+  senior_mode INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS public.friendships (
+  id INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+  requester_id INTEGER NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+  addressee_id INTEGER NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+  status TEXT NOT NULL CHECK (status IN ('pending','accepted','rejected')) DEFAULT 'pending',
+  message TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(requester_id, addressee_id)
+);
+CREATE TABLE IF NOT EXISTS public.chat_rooms (
+  id INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+  type TEXT NOT NULL CHECK (type IN ('direct','family','friends')),
+  name TEXT NOT NULL,
+  family_id INTEGER REFERENCES public.families(id) ON DELETE SET NULL,
+  creator_id INTEGER REFERENCES public.users(id) ON DELETE SET NULL,
+  direct_key TEXT UNIQUE,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS public.chat_room_members (
+  room_id INTEGER NOT NULL REFERENCES public.chat_rooms(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+  joined_at TEXT NOT NULL,
+  PRIMARY KEY (room_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS public.chat_messages (
+  id INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+  room_id INTEGER NOT NULL REFERENCES public.chat_rooms(id) ON DELETE CASCADE,
+  sender_id INTEGER NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+  msg_type TEXT NOT NULL CHECK (msg_type IN ('text','score','bonus','redeem','fulfill','system')) DEFAULT 'text',
+  content TEXT NOT NULL,
+  meta_json TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS public.tasks (
+  id INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+  name TEXT NOT NULL,
+  category TEXT NOT NULL,
+  points INTEGER NOT NULL,
+  icon TEXT NOT NULL DEFAULT '⭐',
+  description TEXT,
+  active INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS public.gifts (
+  id INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+  name TEXT NOT NULL,
+  type TEXT NOT NULL CHECK (type IN ('toy','privilege')),
+  cost INTEGER NOT NULL,
+  icon TEXT NOT NULL DEFAULT '🎁',
+  image_url TEXT,
+  description TEXT,
+  stock INTEGER NOT NULL DEFAULT 99,
+  is_top_wish INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS public.point_logs (
+  id INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+  child_id INTEGER NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+  delta INTEGER NOT NULL,
+  type TEXT NOT NULL CHECK (type IN ('task','bonus','redeem','adjust')),
+  category TEXT,
+  task_id INTEGER REFERENCES public.tasks(id) ON DELETE SET NULL,
+  description TEXT NOT NULL,
+  comment TEXT,
+  operator_id INTEGER REFERENCES public.users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS public.posts (
+  id INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+  author_id INTEGER NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+  content TEXT NOT NULL,
+  emoji TEXT DEFAULT '🌟',
+  category TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS public.post_likes (
+  id INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+  post_id INTEGER NOT NULL REFERENCES public.posts(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  UNIQUE(post_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS public.comments (
+  id INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+  post_id INTEGER NOT NULL REFERENCES public.posts(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+  content TEXT NOT NULL,
+  bonus INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS public.redemptions (
+  id INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+  gift_id INTEGER NOT NULL REFERENCES public.gifts(id) ON DELETE CASCADE,
+  child_id INTEGER NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+  gift_name TEXT NOT NULL,
+  cost INTEGER NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('pending','fulfilled')) DEFAULT 'pending',
+  created_at TEXT NOT NULL,
+  fulfilled_at TEXT,
+  fulfilled_by INTEGER REFERENCES public.users(id) ON DELETE SET NULL
+);
+CREATE TABLE IF NOT EXISTS public.friend_stats (
+  user_id INTEGER PRIMARY KEY REFERENCES public.users(id) ON DELETE CASCADE,
+  total INTEGER NOT NULL,
+  study INTEGER NOT NULL,
+  chores INTEGER NOT NULL,
+  sports INTEGER NOT NULL,
+  sleep INTEGER NOT NULL,
+  motto TEXT
+);
+CREATE TABLE IF NOT EXISTS public.settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  label TEXT,
+  updated_at TEXT
+);
+CREATE TABLE IF NOT EXISTS public.audit_logs (
+  id INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+  actor_id INTEGER,
+  actor_name TEXT,
+  actor_role TEXT,
+  action TEXT NOT NULL,
+  type TEXT NOT NULL,
+  detail TEXT,
+  created_at TEXT NOT NULL
+);
+`;
+
+const SQLITE_SCHEMA = `
 CREATE TABLE IF NOT EXISTS families (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,
@@ -221,16 +457,38 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 `;
 
 async function init() {
+  if (IS_PG) {
+    const { Pool } = require('pg');
+    pool = new Pool({
+      connectionString: DATABASE_URL,
+      ssl: DATABASE_URL.includes('localhost') || DATABASE_URL.includes('127.0.0.1')
+        ? false
+        : { rejectUnauthorized: false },
+      max: 10,
+      idleTimeoutMillis: 30000,
+    });
+    await pool.query(PG_SCHEMA);
+    const row = await get('SELECT COUNT(*) AS c FROM users');
+    if (Number(row.c) === 0) {
+      const { seed } = require('./seed');
+      await seed({ run, get, transaction, fmt });
+      console.log('[db] Supabase PostgreSQL 空库，已自动注入演示种子数据');
+    }
+    console.log('[db] 已连接到 Supabase PostgreSQL 云端数据库');
+    return;
+  }
+
+  const initSqlJs = require('sql.js');
   const SQL = await initSqlJs();
   let needRecreate = false;
   if (fs.existsSync(DB_FILE)) {
-    db = new SQL.Database(fs.readFileSync(DB_FILE));
+    sqliteDb = new SQL.Database(fs.readFileSync(DB_FILE));
     try {
-      const cols = all("PRAGMA table_info(users)").map((c) => c.name);
+      const cols = (await all('PRAGMA table_info(users)')).map((c) => c.name);
       if (!cols.includes('uid_code') || !cols.includes('senior_mode')) {
         needRecreate = true;
       }
-      const gcols = all("PRAGMA table_info(gifts)").map((c) => c.name);
+      const gcols = (await all('PRAGMA table_info(gifts)')).map((c) => c.name);
       if (!gcols.includes('image_url')) {
         needRecreate = true;
       }
@@ -238,20 +496,27 @@ async function init() {
       needRecreate = true;
     }
     if (needRecreate) {
-      db = new SQL.Database();
+      sqliteDb = new SQL.Database();
       console.log('[db] 检测到旧版表结构，已自动升级重建数据库');
     }
   } else {
-    db = new SQL.Database();
+    sqliteDb = new SQL.Database();
   }
-  db.run(SCHEMA);
-  save();
-  const cnt = get('SELECT COUNT(*) AS c FROM users').c;
-  if (cnt === 0) {
-    require('./seed').seed({ run, get, all, transaction, fmt });
-    console.log('[db] 数据库为空，已自动注入新版种子数据');
+  sqliteDb.run(SQLITE_SCHEMA);
+  saveSqlite();
+  const row = await get('SELECT COUNT(*) AS c FROM users');
+  if (Number(row.c) === 0) {
+    const { seed } = require('./seed');
+    await seed({ run, get, transaction, fmt });
   }
-  console.log(`[db] SQLite 已就绪: ${DB_FILE}`);
+  console.log(`[db] 未配置 DATABASE_URL，使用本地 SQLite: ${DB_FILE}`);
 }
 
-module.exports = { init, all, get, run, transaction, now, today, fmt, DB_FILE };
+async function close() {
+  if (pool) {
+    await pool.end();
+    pool = null;
+  }
+}
+
+module.exports = { init, close, all, get, run, transaction, now, today, fmt, getMode, DB_FILE, IS_PG };
