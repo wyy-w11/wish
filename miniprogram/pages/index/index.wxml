@@ -1,0 +1,957 @@
+<!-- 未登录：独立登录/注册页面（不展示任何其他账号信息） -->
+<view wx:if="{{!authed && !loading}}" class="auth-page">
+  <view class="auth-card">
+    <view class="auth-logo">⭐</view>
+    <view class="auth-title">星愿积分屋</view>
+    <view class="auth-sub">StarWish Bank · 请先登录或注册新成员账号</view>
+
+    <view class="auth-tabs">
+      <view class="auth-tab {{authTab === 'login' ? 'auth-tab-active' : ''}}" data-tab="login" bindtap="onAuthTab">已有账号登录</view>
+      <view class="auth-tab {{authTab === 'register' ? 'auth-tab-active' : ''}}" data-tab="register" bindtap="onAuthTab">新成员注册</view>
+    </view>
+
+    <block wx:if="{{authTab === 'login'}}">
+      <view class="auth-field-lbl">登录账号 / 6 位数字 ID</view>
+      <input class="text-input" placeholder="请输入用户名或 6 位数 ID" value="{{authAccount}}" bindinput="onAuthAccount" />
+      <view class="auth-field-lbl">登录密码</view>
+      <input class="text-input" password="true" placeholder="请输入密码" value="{{authPassword}}" bindinput="onAuthPassword" />
+      <view class="full-btn btn-sky" bindtap="onSubmitLogin">🔐 立即登录</view>
+    </block>
+
+    <block wx:else>
+      <view class="auth-field-lbl">设置登录账号</view>
+      <input class="text-input" placeholder="如 xiaohua" value="{{authAccount}}" bindinput="onAuthAccount" />
+      <view class="auth-field-lbl">显示昵称</view>
+      <input class="text-input" placeholder="如 小花" value="{{authName}}" bindinput="onAuthName" />
+      <view class="auth-field-lbl">设置密码（至少 4 位）</view>
+      <input class="text-input" password="true" placeholder="请设置登录密码" value="{{authPassword}}" bindinput="onAuthPassword" />
+      <view class="auth-field-lbl">选择成员角色（注册自动生成 6 位 ID）</view>
+      <view class="reg-role-grid">
+        <view
+          wx:for="{{registerRoles}}"
+          wx:key="role"
+          class="reg-role-card {{authRole === item.role ? 'reg-role-active' : ''}}"
+          data-role="{{item.role}}"
+          bindtap="onAuthRole"
+        >
+          <text class="rr-title">{{item.icon}} {{item.label}}</text>
+          <text class="rr-desc">{{item.desc}}</text>
+        </view>
+      </view>
+      <view class="full-btn btn-emerald" bindtap="onSubmitRegister">✨ 注册并生成 6 位专属 ID</view>
+    </block>
+  </view>
+</view>
+
+<view wx:else class="page-root theme-{{activeRole}} {{isSenior ? 'senior-root' : ''}}">
+  <!-- 顶部品牌栏与功能条 -->
+  <view class="top-header header-{{activeRole}}">
+    <view class="brand-row">
+      <view class="brand-left">
+        <text class="brand-logo">✨</text>
+        <view>
+          <text class="brand-title">星愿积分屋</text>
+          <text class="brand-sub">ID: {{currentUser ? currentUser.uid_code : ''}} · {{activeRoleLabel}}</text>
+        </view>
+      </view>
+      <view class="brand-actions">
+        <view class="status-pill {{online ? 'status-on' : 'status-off'}}" bindtap="onReconnect">
+          <view class="status-dot"></view>
+          <text>{{online ? '实时同步' : '本地演示'}}</text>
+        </view>
+        <view class="login-pill" bindtap="onLogout">🚪 退出</view>
+      </view>
+    </view>
+
+    <view wx:if="{{currentUser}}" class="current-user-strip">
+      <text class="cu-avatar">{{currentUser.avatar}}</text>
+      <text class="cu-name">{{currentUser.name}}（{{currentUser.relation || activeRoleLabel}}）</text>
+      <view class="senior-toggle {{isSenior ? 'senior-on' : ''}}" bindtap="onToggleSeniorMode">
+        👓 {{isSenior ? '老年模式开' : '老年模式'}}
+      </view>
+    </view>
+
+    <!-- 快捷社交与家庭功能条 -->
+    <view class="quick-nav-row">
+      <view class="qn-btn" bindtap="onOpenFamily">🏡 家庭</view>
+      <view wx:if="{{currentUser && (currentUser.role === 'child' || currentUser.role === 'friend')}}" class="qn-btn" bindtap="onOpenFriendModal">
+        🤝 加好友{{pendingFriends > 0 ? '(' + pendingFriends + ')' : ''}}
+      </view>
+      <view class="qn-btn" bindtap="onOpenChat">💬 私聊/群聊</view>
+      <view wx:if="{{isFamilyAdmin && currentUser && currentUser.role !== 'admin'}}" class="qn-btn {{adminViewMode ? 'qn-active' : ''}}" bindtap="onToggleAdminView">
+        ⚙️ {{adminViewMode ? '返回视角' : '管理后台'}}
+      </view>
+    </view>
+  </view>
+
+  <view wx:if="{{loading}}" class="loading-box">
+    <text class="loading-emoji">🌟</text>
+    <text class="loading-text">正在点亮星愿积分屋...</text>
+  </view>
+
+  <view wx:else class="main-body">
+    <!-- =========================================================
+         1. 小明视角（天空蓝 + 暖阳金）
+         ========================================================= -->
+    <block wx:if="{{activeRole === 'child' && summary}}">
+      <!-- Hero Banner -->
+      <view class="hero-card hero-child">
+        <view class="hero-top">
+          <view class="hero-avatar">{{summary.child.avatar}}</view>
+          <view class="hero-info">
+            <view class="hero-name-row">
+              <text class="hero-name">{{summary.child.name}}</text>
+              <view class="level-badge">{{summary.level.icon}} Lv.{{summary.level.level}} {{summary.level.title}}</view>
+            </view>
+            <view class="level-bar-wrap">
+              <view class="level-bar-bg">
+                <view class="level-bar-fill" style="width: {{summary.level.progress}}%;"></view>
+              </view>
+              <text class="level-bar-txt">距离下一级 {{summary.level.progress}}%</text>
+            </view>
+          </view>
+        </view>
+        <view class="stat-grid-4">
+          <view class="stat-pill">
+            <text class="stat-num">{{summary.balance}}</text>
+            <text class="stat-lbl">可用积分</text>
+          </view>
+          <view class="stat-pill">
+            <text class="stat-num">{{summary.totalEarned}}</text>
+            <text class="stat-lbl">历史累计</text>
+          </view>
+          <view class="stat-pill">
+            <text class="stat-num">{{summary.streak}}天</text>
+            <text class="stat-lbl">连续打卡</text>
+          </view>
+          <view class="stat-pill">
+            <text class="stat-num">+{{summary.todayEarned}}</text>
+            <text class="stat-lbl">今日获得</text>
+          </view>
+        </view>
+      </view>
+
+      <!-- 头号心愿发光进度卡片 -->
+      <view wx:if="{{summary.topWish}}" class="card top-wish-card">
+        <view class="top-wish-head">
+          <view class="top-wish-left">
+            <text class="top-wish-icon">{{summary.topWish.icon}}</text>
+            <view>
+              <view class="wish-tag-row">
+                <text class="wish-crown-tag">👑 头号心愿</text>
+                <text class="top-wish-name">{{summary.topWish.name}}</text>
+              </view>
+              <text class="top-wish-desc">需要 {{summary.topWish.cost}} 分 · 已有 {{summary.balance}} 分</text>
+            </view>
+          </view>
+          <view
+            class="mini-redeem-btn {{summary.balance >= summary.topWish.cost ? 'btn-gold' : 'btn-muted'}}"
+            data-id="{{summary.topWish.id}}"
+            bindtap="onOpenRedeem"
+          >
+            {{summary.balance >= summary.topWish.cost ? '立即圆梦' : '还差 ' + summary.topWish.short + ' 分'}}
+          </view>
+        </view>
+        <view class="glow-track">
+          <view class="glow-fill" style="width: {{summary.topWish.progress}}%;"></view>
+        </view>
+        <view class="glow-foot">
+          <text>心愿达成度</text>
+          <text class="glow-pct">{{summary.topWish.progress}}%</text>
+        </view>
+      </view>
+
+      <!-- 心愿礼物商城 -->
+      <view class="card">
+        <view class="section-title">
+          <text>🎁 心愿礼物商城</text>
+          <text class="section-link" bindtap="onGoLogs">积分流水 ›</text>
+        </view>
+        <view class="filter-row">
+          <view class="filter-chip {{giftFilter === 'all' ? 'filter-active' : ''}}" data-filter="all" bindtap="onGiftFilter">全部</view>
+          <view class="filter-chip {{giftFilter === 'toy' ? 'filter-active' : ''}}" data-filter="toy" bindtap="onGiftFilter">🎁 实物玩具</view>
+          <view class="filter-chip {{giftFilter === 'privilege' ? 'filter-active' : ''}}" data-filter="privilege" bindtap="onGiftFilter">✨ 愿望特权</view>
+          <view class="filter-chip {{giftFilter === 'affordable' ? 'filter-active' : ''}}" data-filter="affordable" bindtap="onGiftFilter">🔥 可兑换</view>
+        </view>
+
+        <view class="gift-grid">
+          <view wx:for="{{filteredGifts}}" wx:key="id" class="gift-card">
+            <view class="gift-cover {{item.type === 'toy' ? 'cover-toy' : 'cover-priv'}}">
+              <image wx:if="{{item.mpImage}}" src="{{item.mpImage}}" mode="aspectFill" class="gift-photo" />
+              <text wx:else class="gift-emoji">{{item.icon}}</text>
+              <text class="gift-type-badge">{{item.type === 'toy' ? '实物' : '特权'}}</text>
+            </view>
+            <view class="gift-body">
+              <text class="gift-name">{{item.name}}</text>
+              <view class="gift-cost-row">
+                <text class="gift-cost">⭐ {{item.cost}} 分</text>
+                <text class="gift-stock">余 {{item.stock}}</text>
+              </view>
+              <view class="tiny-bar">
+                <view class="tiny-bar-fill" style="width: {{item.progress}}%;"></view>
+              </view>
+              <view
+                class="gift-btn {{item.affordable ? 'gift-btn-ok' : 'gift-btn-lock'}}"
+                data-id="{{item.id}}"
+                bindtap="onOpenRedeem"
+              >
+                {{item.affordable ? '立即兑换' : '进度 ' + item.progress + '%'}}
+              </view>
+            </view>
+          </view>
+        </view>
+      </view>
+
+      <!-- 8 枚成长勋章墙 -->
+      <view class="card">
+        <view class="section-title">
+          <text>🏅 我的成长勋章墙</text>
+          <text class="section-sub">共 {{summary.badges.length}} 枚</text>
+        </view>
+        <view class="badge-grid">
+          <view wx:for="{{summary.badges}}" wx:key="id" class="badge-item {{item.unlocked ? 'badge-on' : 'badge-off'}}">
+            <text class="badge-emoji">{{item.icon}}</text>
+            <text class="badge-name">{{item.name}}</text>
+            <text class="badge-prog">{{item.unlocked ? '已解锁' : item.value + '/' + item.target}}</text>
+          </view>
+        </view>
+      </view>
+
+      <!-- 发布成长动态 -->
+      <view class="card">
+        <view class="section-title">
+          <text>✍️ 晒出今日棒棒表现</text>
+        </view>
+        <textarea
+          class="post-textarea"
+          placeholder="写下今天完成的作业、家务或运动，让爸爸妈妈、爷爷奶奶和小伙伴为你点赞吧！"
+          value="{{postContent}}"
+          bindinput="onPostInput"
+          maxlength="200"
+        />
+        <view class="post-toolbar">
+          <picker mode="selector" range="{{taskCategories}}" value="{{postCategoryIdx}}" bindchange="onPostCategoryChange">
+            <view class="cat-picker">🏷️ {{taskCategories[postCategoryIdx]}} ▾</view>
+          </picker>
+          <view class="primary-btn btn-sky" bindtap="onSubmitPost">发布动态</view>
+        </view>
+      </view>
+
+      <!-- 我的兑换进度 -->
+      <view class="card">
+        <view class="section-title">
+          <text>📦 我的心愿兑换进度</text>
+        </view>
+        <view wx:for="{{redemptions}}" wx:key="id" class="redeem-row">
+          <text class="redeem-icon">{{item.icon}}</text>
+          <view class="redeem-mid">
+            <text class="redeem-name">{{item.gift_name}}</text>
+            <text class="redeem-meta">消耗 {{item.cost}} 分 · {{item.created_at}}</text>
+          </view>
+          <view class="status-tag {{item.status === 'fulfilled' ? 'tag-done' : 'tag-wait'}}">
+            {{item.status === 'fulfilled' ? '已兑现' : '待发奖'}}
+          </view>
+        </view>
+      </view>
+    </block>
+
+    <!-- =========================================================
+         2. 父母视角（薄荷绿 + 温馨蓝）
+         ========================================================= -->
+    <block wx:if="{{activeRole === 'parent' && summary}}">
+      <view class="hero-card hero-parent">
+        <view class="parent-hero-title">👩‍👧‍👦 父母成长管理与打分台</view>
+        <view class="stat-grid-4">
+          <view class="stat-pill">
+            <text class="stat-num">{{summary.balance}}</text>
+            <text class="stat-lbl">可用积分</text>
+          </view>
+          <view class="stat-pill">
+            <text class="stat-num">+{{summary.todayEarned}}</text>
+            <text class="stat-lbl">今日获得</text>
+          </view>
+          <view class="stat-pill">
+            <text class="stat-num">{{pendingRedemptions.length}}</text>
+            <text class="stat-lbl">待兑现心愿</text>
+          </view>
+          <view class="stat-pill">
+            <text class="stat-num">{{summary.streak}}天</text>
+            <text class="stat-lbl">连续打卡</text>
+          </view>
+        </view>
+      </view>
+
+      <!-- 快捷任务打分工作台 -->
+      <view class="card">
+        <view class="section-title">
+          <text>⭐ 快捷表现打分工作台</text>
+          <text class="section-sub">上限 {{parentMaxPoints}} 分</text>
+        </view>
+        <view class="filter-row">
+          <view
+            wx:for="{{taskCategories}}"
+            wx:key="*this"
+            class="filter-chip {{parentCategory === item ? 'filter-active-green' : ''}}"
+            data-cat="{{item}}"
+            bindtap="onParentCategoryTap"
+          >
+            {{item}}
+          </view>
+        </view>
+        <view class="task-grid">
+          <view
+            wx:for="{{filteredTasks}}"
+            wx:key="id"
+            class="task-chip {{selectedTaskId === item.id ? 'task-chip-active' : ''}}"
+            data-id="{{item.id}}"
+            bindtap="onSelectTask"
+          >
+            <text class="task-icon">{{item.icon}}</text>
+            <view class="task-info">
+              <text class="task-name">{{item.name}}</text>
+              <text class="task-pts">默认 +{{item.points}} 分</text>
+            </view>
+          </view>
+        </view>
+
+        <view class="score-slider-box">
+          <view class="score-slider-head">
+            <text>本次实得分值（{{selectedTaskName}}）</text>
+            <text class="score-big">+{{scoreValue}} 分</text>
+          </view>
+          <slider
+            min="1"
+            max="{{parentMaxPoints}}"
+            value="{{scoreValue}}"
+            activeColor="#059669"
+            block-size="22"
+            bindchange="onScoreSliderChange"
+          />
+        </view>
+
+        <view class="quick-tags">
+          <view
+            wx:for="{{parentQuickComments}}"
+            wx:key="*this"
+            class="quick-tag"
+            data-text="{{item}}"
+            bindtap="onPickQuickComment"
+          >
+            💬 {{item}}
+          </view>
+        </view>
+
+        <input
+          class="text-input"
+          placeholder="写一句鼓励评语给小明（可选）"
+          value="{{scoreComment}}"
+          bindinput="onScoreCommentInput"
+        />
+
+        <view class="full-btn btn-emerald" bindtap="onSubmitScore">✨ 确认打分并实时入账（+{{scoreValue}} 分）</view>
+      </view>
+
+      <!-- 待兑现心愿审核 -->
+      <view class="card">
+        <view class="section-title">
+          <text>🎁 礼物兑换兑现审核</text>
+          <text class="section-sub">待处理 {{pendingRedemptions.length}} 项</text>
+        </view>
+        <view wx:if="{{pendingRedemptions.length === 0}}" class="empty-tip">暂无待兑现心愿，小明还在努力攒分中~</view>
+        <view wx:for="{{pendingRedemptions}}" wx:key="id" class="redeem-row redeem-highlight">
+          <text class="redeem-icon">{{item.icon}}</text>
+          <view class="redeem-mid">
+            <text class="redeem-name">{{item.gift_name}}</text>
+            <text class="redeem-meta">已扣 {{item.cost}} 分 · 等待发奖</text>
+          </view>
+          <view class="fulfill-btn" data-id="{{item.id}}" bindtap="onFulfill">确认发奖</view>
+        </view>
+        <view wx:for="{{fulfilledRedemptions}}" wx:key="id" class="redeem-row">
+          <text class="redeem-icon">{{item.icon}}</text>
+          <view class="redeem-mid">
+            <text class="redeem-name">{{item.gift_name}}</text>
+            <text class="redeem-meta">{{item.fulfilled_by_name || '父母'}}已兑现</text>
+          </view>
+          <view class="status-tag tag-done">已兑现</view>
+        </view>
+      </view>
+
+      <!-- 近 7 天积分柱状趋势图 + 四大分类占比 -->
+      <view class="card">
+        <view class="section-title">
+          <text>📊 孩子成长数据看板</text>
+          <text class="section-sub">近 7 天获得趋势</text>
+        </view>
+        <view class="bar-chart">
+          <view wx:for="{{trend}}" wx:key="date" class="bar-col">
+            <text class="bar-val">{{item.earned}}</text>
+            <view class="bar-track">
+              <view class="bar-fill" style="height: {{item.barPct}}%;"></view>
+            </view>
+            <text class="bar-lbl">{{item.label}}</text>
+          </view>
+        </view>
+        <view class="cat-dist-box">
+          <view class="cat-dist-title">四大习惯维度积分分布</view>
+          <view wx:for="{{categories}}" wx:key="category" class="cat-row">
+            <view class="cat-row-top">
+              <text class="cat-name">{{item.category}}（{{item.count}} 次）</text>
+              <text class="cat-pts">{{item.points}} 分 · {{item.pct}}%</text>
+            </view>
+            <view class="cat-bar-bg">
+              <view class="cat-bar-fill" style="width: {{item.pct}}%;"></view>
+            </view>
+          </view>
+        </view>
+      </view>
+    </block>
+
+    <!-- =========================================================
+         3. 爷爷奶奶视角（适老化超大字号、温暖橘红高对比）
+         ========================================================= -->
+    <block wx:if="{{activeRole === 'grandparent' && summary}}">
+      <view class="gp-hero">
+        <view class="gp-greet">{{currentUser ? currentUser.avatar : '👴'}} {{currentUser ? currentUser.name : '爷爷奶奶'}}好！</view>
+        <view class="gp-summary-line">
+          乖孙小明已有 <text class="gp-big-num">{{summary.balance}}</text> 积分，连续打卡 <text class="gp-big-num">{{summary.streak}}</text> 天啦！
+        </view>
+      </view>
+
+      <!-- 今日宠爱额度仪 -->
+      <view class="gp-quota-card">
+        <view class="gp-quota-row">
+          <view>
+            <text class="gp-quota-title">🌟 今日宠爱加分剩余额度</text>
+            <text class="gp-quota-sub">每天最多额外加 {{quota.limit}} 分（已用 {{quota.used}} 分）</text>
+          </view>
+          <text class="gp-quota-num">{{quota.remaining}}<text class="gp-quota-unit">分</text></text>
+        </view>
+        <view class="gp-bar-bg">
+          <view class="gp-bar-fill" style="width: {{quota.pct}}%;"></view>
+        </view>
+      </view>
+
+      <!-- 孙子动态大字号墙 -->
+      <view wx:for="{{posts}}" wx:key="id" class="gp-post-card">
+        <view class="gp-post-head">
+          <text class="gp-post-emoji">{{item.emoji}}</text>
+          <view class="gp-post-meta">
+            <text class="gp-post-author">小明 · {{item.category}}</text>
+            <text class="gp-post-time">{{item.created_at}}</text>
+          </view>
+          <view wx:if="{{item.bonusTotal > 0}}" class="gp-bonus-badge">已奖 +{{item.bonusTotal}} 分</view>
+        </view>
+        <view class="gp-post-content">{{item.content}}</view>
+
+        <!-- 超大适老化交互按钮 -->
+        <view class="gp-btn-row">
+          <view class="gp-action-btn gp-btn-like {{item.liked ? 'gp-btn-liked' : ''}}" data-id="{{item.id}}" bindtap="onToggleLike">
+            ❤️ 点赞（{{item.likeCount}}）
+          </view>
+          <view
+            class="gp-action-btn gp-btn-bonus {{quota.remaining < 2 ? 'gp-btn-disabled' : ''}}"
+            data-id="{{item.id}}"
+            bindtap="onOpenBonusModal"
+          >
+            🌟 额外加分
+          </view>
+        </view>
+
+        <!-- 暖心快捷夸夸 -->
+        <view class="gp-quick-wrap">
+          <text class="gp-quick-label">点一下直接夸孙子：</text>
+          <view class="gp-quick-list">
+            <view
+              wx:for="{{gpQuickComments}}"
+              wx:for-item="qc"
+              wx:key="*this"
+              class="gp-quick-chip"
+              data-id="{{item.id}}"
+              data-text="{{qc}}"
+              bindtap="onQuickPostComment"
+            >
+              💬 {{qc}}
+            </view>
+          </view>
+        </view>
+
+        <!-- 评论列表 -->
+        <view wx:if="{{item.comments.length > 0}}" class="gp-comments">
+          <view wx:for="{{item.comments}}" wx:for-item="cm" wx:key="id" class="gp-comment-item">
+            <text class="gp-cm-author">{{cm.avatar}} {{cm.name}}：</text>
+            <text class="gp-cm-txt">{{cm.content}}</text>
+            <text wx:if="{{cm.bonus > 0}}" class="gp-cm-bonus"> +{{cm.bonus}}分</text>
+          </view>
+        </view>
+      </view>
+    </block>
+
+    <!-- =========================================================
+         4. 朋友们视角（元气紫 + 竞技橙）
+         ========================================================= -->
+    <block wx:if="{{activeRole === 'friend'}}">
+      <!-- Top 3 阶梯领奖台 -->
+      <view class="card podium-card">
+        <view class="section-title">
+          <text>🏆 小伙伴积分荣耀榜</text>
+          <text class="section-sub">共 {{leaderboard.length}} 位伙伴</text>
+        </view>
+        <view wx:if="{{topThree.length >= 3}}" class="podium-stage">
+          <view class="podium-col podium-2">
+            <text class="podium-medal">🥈</text>
+            <text class="podium-avatar">{{topThree[1].avatar}}</text>
+            <text class="podium-name">{{topThree[1].name}}</text>
+            <text class="podium-pts">{{topThree[1].total}}分</text>
+            <view class="podium-block block-2">2</view>
+          </view>
+          <view class="podium-col podium-1">
+            <text class="podium-medal">🥇</text>
+            <text class="podium-avatar">{{topThree[0].avatar}}</text>
+            <text class="podium-name">{{topThree[0].name}}</text>
+            <text class="podium-pts">{{topThree[0].total}}分</text>
+            <view class="podium-block block-1">1</view>
+          </view>
+          <view class="podium-col podium-3">
+            <text class="podium-medal">🥉</text>
+            <text class="podium-avatar">{{topThree[2].avatar}}</text>
+            <text class="podium-name">{{topThree[2].name}}</text>
+            <text class="podium-pts">{{topThree[2].total}}分</text>
+            <view class="podium-block block-3">3</view>
+          </view>
+        </view>
+
+        <view class="rank-list">
+          <view wx:for="{{leaderboard}}" wx:key="user_id" class="rank-row {{item.isChild ? 'rank-me' : ''}}">
+            <text class="rank-idx">{{item.rank}}</text>
+            <text class="rank-avatar">{{item.avatar}}</text>
+            <view class="rank-mid">
+              <text class="rank-name">{{item.name}} {{item.isChild ? '（主角）' : ''}}</text>
+              <text class="rank-motto">{{item.motto}}</text>
+            </view>
+            <text class="rank-total">{{item.total}} 分</text>
+          </view>
+        </view>
+      </view>
+
+      <!-- 五维度 PK 对比面板 -->
+      <view wx:if="{{compare}}" class="card">
+        <view class="section-title">
+          <text>⚔️ 好友五维度 PK 对比</text>
+        </view>
+        <scroll-view scroll-x="true" class="pk-picker-scroll">
+          <view class="pk-picker-list">
+            <view
+              wx:for="{{otherFriends}}"
+              wx:key="user_id"
+              class="pk-chip {{selectedFriendId === item.user_id ? 'pk-chip-active' : ''}}"
+              data-id="{{item.user_id}}"
+              bindtap="onSelectFriendPk"
+            >
+              {{item.avatar}} {{item.name}}
+            </view>
+          </view>
+        </scroll-view>
+
+        <view class="vs-banner">
+          <view class="vs-side">
+            <text class="vs-avatar">{{compare.me.avatar}}</text>
+            <text class="vs-name">{{compare.me.name}}</text>
+          </view>
+          <view class="vs-score-box">
+            <text class="vs-score">{{compare.score.me}} : {{compare.score.friend}}</text>
+            <text class="vs-label">维度胜场</text>
+          </view>
+          <view class="vs-side">
+            <text class="vs-avatar">{{compare.friend.avatar}}</text>
+            <text class="vs-name">{{compare.friend.name}}</text>
+          </view>
+        </view>
+
+        <view wx:for="{{compare.dims}}" wx:key="key" class="dim-row">
+          <view class="dim-head">
+            <text class="dim-val-me">{{item.winner === 'me' ? '👑 ' : ''}}{{item.me}}</text>
+            <text class="dim-label">{{item.label}}</text>
+            <text class="dim-val-fr">{{item.friend}}{{item.winner === 'friend' ? ' 👑' : ''}}</text>
+          </view>
+          <view class="dim-bars">
+            <view class="dim-left-track">
+              <view class="dim-left-fill" style="width: {{item.mePct}}%;"></view>
+            </view>
+            <view class="dim-right-track">
+              <view class="dim-right-fill" style="width: {{item.friendPct}}%;"></view>
+            </view>
+          </view>
+        </view>
+
+        <view class="pk-verdict">💡 {{compare.verdict}}</view>
+      </view>
+
+      <!-- 围观小明动态 -->
+      <view class="card">
+        <view class="section-title">
+          <text>👏 围观小明成长动态</text>
+        </view>
+        <view wx:for="{{posts}}" wx:key="id" class="mini-post-card">
+          <view class="mini-post-head">
+            <text>{{item.emoji}} 小明 · {{item.category}}</text>
+            <text class="mini-post-time">{{item.created_at}}</text>
+          </view>
+          <view class="mini-post-content">{{item.content}}</view>
+          <view class="mini-post-actions">
+            <view class="mini-like-btn {{item.liked ? 'mini-liked' : ''}}" data-id="{{item.id}}" bindtap="onToggleLike">
+              ❤️ {{item.likeCount}}
+            </view>
+            <view
+              wx:for="{{friendQuickComments}}"
+              wx:for-item="fc"
+              wx:key="*this"
+              class="mini-cheer-chip"
+              data-id="{{item.id}}"
+              data-text="{{fc}}"
+              bindtap="onQuickPostComment"
+            >
+              {{fc}}
+            </view>
+          </view>
+        </view>
+      </view>
+    </block>
+
+    <!-- =========================================================
+         5. 系统管理员视角（专业深蓝数据看板）
+         ========================================================= -->
+    <block wx:if="{{activeRole === 'admin' && kpi}}">
+      <view class="hero-card hero-admin">
+        <view class="parent-hero-title">⚙️ 系统规则治理与数据看板</view>
+        <view class="stat-grid-4">
+          <view class="stat-pill">
+            <text class="stat-num">{{kpi.balance}}</text>
+            <text class="stat-lbl">当前余额</text>
+          </view>
+          <view class="stat-pill">
+            <text class="stat-num">{{kpi.activeTasks}}/{{kpi.totalTasks}}</text>
+            <text class="stat-lbl">启用任务</text>
+          </view>
+          <view class="stat-pill">
+            <text class="stat-num">{{kpi.gifts}}</text>
+            <text class="stat-lbl">上架礼物</text>
+          </view>
+          <view class="stat-pill">
+            <text class="stat-num">{{kpi.auditCount}}</text>
+            <text class="stat-lbl">审计日志</text>
+          </view>
+        </view>
+      </view>
+
+      <!-- 管理员四子 Tab -->
+      <view class="admin-tabs">
+        <view class="admin-tab {{adminTab === 'tasks' ? 'admin-tab-active' : ''}}" data-tab="tasks" bindtap="onAdminTab">任务规则</view>
+        <view class="admin-tab {{adminTab === 'gifts' ? 'admin-tab-active' : ''}}" data-tab="gifts" bindtap="onAdminTab">礼物库</view>
+        <view class="admin-tab {{adminTab === 'settings' ? 'admin-tab-active' : ''}}" data-tab="settings" bindtap="onAdminTab">参数配置</view>
+        <view class="admin-tab {{adminTab === 'audit' ? 'admin-tab-active' : ''}}" data-tab="audit" bindtap="onAdminTab">审计日志</view>
+      </view>
+
+      <!-- Tab1: 任务规则管理 -->
+      <view wx:if="{{adminTab === 'tasks'}}" class="card">
+        <view class="section-title"><text>📝 新增习惯任务</text></view>
+        <input class="text-input" placeholder="任务名称（如：背诵英文单词 20 个）" value="{{newTaskName}}" bindinput="onNewTaskName" />
+        <view class="form-row">
+          <picker mode="selector" range="{{taskCategories}}" value="{{newTaskCategoryIdx}}" bindchange="onNewTaskCat">
+            <view class="cat-picker">{{taskCategories[newTaskCategoryIdx]}} ▾</view>
+          </picker>
+          <input class="num-input" type="number" placeholder="分值" value="{{newTaskPoints}}" bindinput="onNewTaskPoints" />
+          <view class="primary-btn btn-navy" bindtap="onAddTask">添加</view>
+        </view>
+
+        <view class="admin-list">
+          <view wx:for="{{allTasks}}" wx:key="id" class="admin-item">
+            <view class="admin-item-left">
+              <text class="admin-item-title">{{item.icon}} {{item.name}}</text>
+              <text class="admin-item-sub">{{item.category}} · +{{item.points}} 分</text>
+            </view>
+            <view
+              class="toggle-pill {{item.active === 1 ? 'pill-on' : 'pill-off'}}"
+              data-id="{{item.id}}"
+              data-active="{{item.active}}"
+              bindtap="onToggleTaskActive"
+            >
+              {{item.active === 1 ? '已启用' : '已停用'}}
+            </view>
+          </view>
+        </view>
+      </view>
+
+      <!-- Tab2: 礼物库管理 -->
+      <view wx:if="{{adminTab === 'gifts'}}" class="card">
+        <view class="section-title"><text>🎁 上架新心愿礼物</text></view>
+        <input class="text-input" placeholder="礼物或愿望名称（如：周末去海洋馆）" value="{{newGiftName}}" bindinput="onNewGiftName" />
+        <view class="form-row">
+          <view class="type-switch">
+            <view class="ts-btn {{newGiftType === 'toy' ? 'ts-active' : ''}}" data-type="toy" bindtap="onNewGiftType">实物</view>
+            <view class="ts-btn {{newGiftType === 'privilege' ? 'ts-active' : ''}}" data-type="privilege" bindtap="onNewGiftType">愿望</view>
+          </view>
+          <input class="num-input" type="number" placeholder="积分" value="{{newGiftCost}}" bindinput="onNewGiftCost" />
+          <view class="primary-btn btn-navy" bindtap="onAddGift">上架</view>
+        </view>
+
+        <view class="admin-list">
+          <view wx:for="{{allGifts}}" wx:key="id" class="admin-item">
+            <view class="admin-item-left">
+              <text class="admin-item-title">{{item.icon}} {{item.name}} {{item.is_top_wish === 1 ? '👑' : ''}}</text>
+              <text class="admin-item-sub">{{item.type === 'toy' ? '实物玩具' : '愿望特权'}} · {{item.cost}} 分 · 库存 {{item.stock}}</text>
+            </view>
+            <view
+              wx:if="{{item.is_top_wish !== 1}}"
+              class="toggle-pill pill-wish"
+              data-id="{{item.id}}"
+              bindtap="onSetTopWish"
+            >
+              设为头号
+            </view>
+            <view wx:else class="toggle-pill pill-on">头号心愿</view>
+          </view>
+        </view>
+      </view>
+
+      <!-- Tab3: 系统参数配置 -->
+      <view wx:if="{{adminTab === 'settings'}}" class="card">
+        <view class="section-title"><text>🎛️ 全局防刷与激励规则配置</text></view>
+        <view class="setting-row">
+          <text class="setting-lbl">爷爷奶奶每日额外加分上限（分）</text>
+          <input class="text-input" type="number" value="{{settingBonusLimit}}" bindinput="onSettingBonusInput" />
+        </view>
+        <view class="setting-row">
+          <text class="setting-lbl">父母单次任务打分最高分值（分）</text>
+          <input class="text-input" type="number" value="{{settingParentMax}}" bindinput="onSettingMaxInput" />
+        </view>
+        <view class="full-btn btn-navy" bindtap="onSaveSettings">💾 保存并热更新生效</view>
+      </view>
+
+      <!-- Tab4: 审计日志 -->
+      <view wx:if="{{adminTab === 'audit'}}" class="card">
+        <view class="section-title">
+          <text>🛡️ 全量操作审计日志</text>
+          <text class="section-link" bindtap="onGoLogs">完整日志页 ›</text>
+        </view>
+        <view class="filter-row">
+          <view class="filter-chip {{auditRoleFilter === '' ? 'filter-active' : ''}}" data-role="" bindtap="onAuditRoleFilter">全部</view>
+          <view class="filter-chip {{auditRoleFilter === 'parent' ? 'filter-active' : ''}}" data-role="parent" bindtap="onAuditRoleFilter">父母</view>
+          <view class="filter-chip {{auditRoleFilter === 'grandparent' ? 'filter-active' : ''}}" data-role="grandparent" bindtap="onAuditRoleFilter">长辈</view>
+          <view class="filter-chip {{auditRoleFilter === 'child' ? 'filter-active' : ''}}" data-role="child" bindtap="onAuditRoleFilter">小明</view>
+          <view class="filter-chip {{auditRoleFilter === 'admin' ? 'filter-active' : ''}}" data-role="admin" bindtap="onAuditRoleFilter">管理</view>
+        </view>
+        <view wx:for="{{auditLogs}}" wx:key="id" class="audit-row">
+          <view class="audit-top">
+            <text class="audit-actor">{{item.actor_name}} · {{item.action}}</text>
+            <text class="audit-time">{{item.created_at}}</text>
+          </view>
+          <text class="audit-detail">{{item.detail}}</text>
+        </view>
+      </view>
+    </block>
+  </view>
+
+  <!-- ==================== 弹窗 1：心愿礼物兑换确认 ==================== -->
+  <view wx:if="{{redeemModalVisible && selectedGift}}" class="modal-mask" bindtap="onCloseRedeem">
+    <view class="modal-box" catchtap="noop">
+      <view class="modal-emoji">{{selectedGift.icon}}</view>
+      <view class="modal-title">兑换「{{selectedGift.name}}」</view>
+      <view class="modal-desc">{{selectedGift.description}}</view>
+      <view class="modal-metrics">
+        <view class="mm-item">
+          <text class="mm-lbl">所需积分</text>
+          <text class="mm-val">{{selectedGift.cost}}</text>
+        </view>
+        <view class="mm-item">
+          <text class="mm-lbl">当前可用</text>
+          <text class="mm-val">{{summary ? summary.balance : 0}}</text>
+        </view>
+        <view class="mm-item">
+          <text class="mm-lbl">{{redeemShort > 0 ? '还差积分' : '兑换后剩'}}</text>
+          <text class="mm-val {{redeemShort > 0 ? 'text-red' : 'text-green'}}">
+            {{redeemShort > 0 ? redeemShort : (summary ? summary.balance - selectedGift.cost : 0)}}
+          </text>
+        </view>
+      </view>
+      <view wx:if="{{redeemShort > 0}}" class="modal-warn">⚠️ 当前积分不足，继续完成任务或获得长辈夸奖后再来圆梦吧！</view>
+      <view class="modal-btns">
+        <view class="modal-btn btn-cancel" bindtap="onCloseRedeem">再看看</view>
+        <view wx:if="{{redeemShort === 0}}" class="modal-btn btn-confirm" bindtap="onConfirmRedeem">确认兑换</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- ==================== 弹窗 2：爷爷奶奶额外加分 ==================== -->
+  <view wx:if="{{bonusModalVisible}}" class="modal-mask" bindtap="onCloseBonusModal">
+    <view class="modal-box gp-modal" catchtap="noop">
+      <view class="modal-title gp-modal-title">🌟 给孙子额外加分</view>
+      <view class="gp-modal-sub">今日剩余宠爱额度：{{quota.remaining}} / {{quota.limit}} 分</view>
+      <input
+        class="text-input gp-input"
+        placeholder="写句暖心话（可选）"
+        value="{{bonusComment}}"
+        bindinput="onBonusCommentInput"
+      />
+      <view class="gp-bonus-choices">
+        <view class="gp-choice-btn choice-2" data-points="2" bindtap="onGiveBonus">🌟 奖励 +2 分</view>
+        <view class="gp-choice-btn choice-5" data-points="5" bindtap="onGiveBonus">🎉 大夸 +5 分</view>
+      </view>
+      <view class="modal-btn btn-cancel gp-cancel" bindtap="onCloseBonusModal">取消</view>
+    </view>
+  </view>
+
+  <!-- ==================== 弹窗 3：家庭管理（创建/绑定/管理员设置） ==================== -->
+  <view wx:if="{{familyModalVisible}}" class="modal-mask" bindtap="onCloseFamily">
+    <view class="modal-box tall-modal" catchtap="noop">
+      <view class="modal-title">🏡 家庭管理与成员绑定</view>
+      <block wx:if="{{family}}">
+        <view class="fam-banner">
+          <text class="fam-name">{{family.name}}</text>
+          <text class="fam-code">6位邀请码：{{family.invite_code}}</text>
+        </view>
+        <scroll-view scroll-y="true" class="modal-scroll">
+          <view wx:for="{{familyMembers}}" wx:key="id" class="fam-member-row">
+            <text class="fm-av">{{item.avatar}}</text>
+            <view class="fm-mid">
+              <text class="fm-name">{{item.name}}（{{item.relation || item.role}}）</text>
+              <text class="fm-sub">ID: {{item.uid_code}} {{item.is_family_admin === 1 || item.role === 'admin' ? '· 👑管理员' : ''}}</text>
+            </view>
+            <view
+              wx:if="{{isFamilyAdmin && item.role !== 'admin'}}"
+              class="fm-btn {{item.is_family_admin === 1 ? 'fm-btn-off' : 'fm-btn-on'}}"
+              data-id="{{item.id}}"
+              data-admin="{{item.is_family_admin}}"
+              bindtap="onToggleMemberAdmin"
+            >
+              {{item.is_family_admin === 1 ? '撤管理' : '设管理'}}
+            </view>
+          </view>
+        </scroll-view>
+      </block>
+      <block wx:else>
+        <view class="auth-tabs">
+          <view class="auth-tab {{familyMode === 'create' ? 'auth-tab-active' : ''}}" data-mode="create" bindtap="onFamilyMode">创建新家庭</view>
+          <view class="auth-tab {{familyMode === 'join' ? 'auth-tab-active' : ''}}" data-mode="join" bindtap="onFamilyMode">加入家庭</view>
+        </view>
+        <block wx:if="{{familyMode === 'create'}}">
+          <input class="text-input" placeholder="家庭名称（如：小明的温馨星愿家）" value="{{famNameInput}}" bindinput="onFamNameInput" />
+          <input class="text-input" placeholder="你的家庭称谓（如：爸爸/妈妈）" value="{{famRelationInput}}" bindinput="onFamRelationInput" />
+          <view class="full-btn btn-sky" bindtap="onCreateFamily">创建家庭（默认成为管理员）</view>
+        </block>
+        <block wx:else>
+          <input class="text-input" placeholder="输入 6 位家庭邀请码或家人 6 位 ID" value="{{famInviteInput}}" bindinput="onFamInviteInput" />
+          <input class="text-input" placeholder="绑定称谓（如：妈妈/爷爷/孩子）" value="{{famRelationInput}}" bindinput="onFamRelationInput" />
+          <view class="full-btn btn-emerald" bindtap="onJoinFamily">加入并绑定关系</view>
+        </block>
+      </block>
+      <view class="modal-btn btn-cancel" style="margin-top:16rpx;" bindtap="onCloseFamily">关闭</view>
+    </view>
+  </view>
+
+  <!-- ==================== 弹窗 4：6位ID加好友与审批 ==================== -->
+  <view wx:if="{{friendModalVisible}}" class="modal-mask" bindtap="onCloseFriendModal">
+    <view class="modal-box tall-modal" catchtap="noop">
+      <view class="modal-title">🤝 好友中心（6位ID加好友）</view>
+      <view class="my-uid-bar">我的 6 位专属 ID：<text class="uid-highlight">{{currentUser ? currentUser.uid_code : ''}}</text></view>
+      <input class="text-input" maxlength="6" placeholder="输入对方 6 位数字 ID（如 100011）" value="{{addFriendCode}}" bindinput="onAddFriendCode" />
+      <input class="text-input" placeholder="验证留言（可选）" value="{{addFriendMsg}}" bindinput="onAddFriendMsg" />
+      <view class="full-btn btn-sky" style="margin-top:0;margin-bottom:18rpx;" bindtap="onSendFriendReq">发送好友申请</view>
+
+      <scroll-view scroll-y="true" class="modal-scroll">
+        <view class="sub-sec-title">待我审批的好友申请（{{incomingReqs.length}}）</view>
+        <view wx:if="{{incomingReqs.length === 0}}" class="empty-mini">暂无待处理申请</view>
+        <view wx:for="{{incomingReqs}}" wx:key="id" class="req-row">
+          <view class="req-info">
+            <text class="req-name">{{item.avatar}} {{item.name}} (ID:{{item.uid_code}})</text>
+            <text class="req-msg">{{item.message}}</text>
+          </view>
+          <view class="req-btns">
+            <view class="req-ok" data-id="{{item.id}}" data-action="accept" bindtap="onRespondFriend">同意</view>
+            <view class="req-no" data-id="{{item.id}}" data-action="reject" bindtap="onRespondFriend">拒绝</view>
+          </view>
+        </view>
+
+        <view class="sub-sec-title">已结成好友（{{acceptedFriends.length}}）</view>
+        <view wx:for="{{acceptedFriends}}" wx:key="id" class="fam-member-row">
+          <text class="fm-av">{{item.avatar}}</text>
+          <view class="fm-mid"><text class="fm-name">{{item.name}}</text><text class="fm-sub">ID: {{item.uid_code}}</text></view>
+        </view>
+      </scroll-view>
+      <view class="modal-btn btn-cancel" style="margin-top:16rpx;" bindtap="onCloseFriendModal">关闭</view>
+    </view>
+  </view>
+
+  <!-- ==================== 弹窗 5：私聊 + 奖励互动 + 家庭/伙伴群聊 ==================== -->
+  <view wx:if="{{chatModalVisible}}" class="modal-mask" bindtap="onCloseChat">
+    <view class="modal-box chat-modal" catchtap="noop">
+      <view class="chat-top-bar">
+        <text class="modal-title" style="margin:0;">💬 私聊与群聊</text>
+        <view class="chat-new-btn" bindtap="onToggleGroupCreate">+ 新建群聊</view>
+      </view>
+
+      <view wx:if="{{groupCreateOpen}}" class="group-create-box">
+        <input class="text-input" placeholder="输入群聊名称" value="{{groupNameInput}}" bindinput="onGroupNameInput" />
+        <view class="auth-tabs" style="margin-bottom:12rpx;">
+          <view class="auth-tab {{groupTypeInput === 'family' ? 'auth-tab-active' : ''}}" data-type="family" bindtap="onGroupTypeTap">🏡 家庭群</view>
+          <view class="auth-tab {{groupTypeInput === 'friends' ? 'auth-tab-active' : ''}}" data-type="friends" bindtap="onGroupTypeTap">🚀 伙伴群</view>
+        </view>
+        <view class="peer-chips">
+          <view
+            wx:for="{{chatPeers}}"
+            wx:key="id"
+            class="peer-chip {{groupPickedMap[item.id] ? 'peer-chip-on' : ''}}"
+            data-id="{{item.id}}"
+            bindtap="onToggleGroupMember"
+          >
+            {{item.avatar}} {{item.name}}
+          </view>
+        </view>
+        <view class="full-btn btn-sky" style="margin-top:10rpx;padding:14rpx 0;" bindtap="onCreateGroup">确认创建群聊</view>
+      </view>
+
+      <!-- 会话切换横向条 -->
+      <scroll-view scroll-x="true" class="room-tabs-scroll">
+        <view class="room-tabs">
+          <view
+            wx:for="{{chatRooms}}"
+            wx:key="id"
+            class="room-tab {{activeRoomId === item.id ? 'room-tab-active' : ''}}"
+            data-id="{{item.id}}"
+            bindtap="onSelectRoom"
+          >
+            {{item.displayAvatar}} {{item.displayName}}
+          </view>
+        </view>
+      </scroll-view>
+
+      <!-- 快速发起私聊 -->
+      <scroll-view scroll-x="true" class="peer-quick-scroll">
+        <view class="peer-quick-row">
+          <text class="pq-lbl">私聊：</text>
+          <view wx:for="{{chatPeers}}" wx:key="id" class="pq-chip" data-id="{{item.id}}" bindtap="onStartDirect">{{item.avatar}}{{item.name}}</view>
+        </view>
+      </scroll-view>
+
+      <!-- 聊天消息区 -->
+      <scroll-view scroll-y="true" class="chat-msg-scroll">
+        <view wx:for="{{chatMessages}}" wx:key="id" class="cm-wrap {{currentUser && item.sender_id === currentUser.id ? 'cm-mine' : 'cm-other'}}">
+          <view wx:if="{{item.msg_type === 'system'}}" class="cm-sys">— {{item.content}} —</view>
+          <block wx:else>
+            <text class="cm-meta">{{item.sender_avatar}} {{item.sender_name}}</text>
+            <view wx:if="{{item.msg_type === 'score' || item.msg_type === 'bonus' || item.msg_type === 'redeem' || item.msg_type === 'fulfill'}}" class="cm-card cm-card-{{item.msg_type}}">
+              <text class="cm-card-title">{{item.msg_type === 'score' ? '⭐ 表现打分通知' : item.msg_type === 'bonus' ? '🌟 长辈宠爱加分' : item.msg_type === 'redeem' ? '🎁 心愿兑换申请' : '🎉 奖励发放确认'}}</text>
+              <text class="cm-card-body">{{item.content}}</text>
+            </view>
+            <view wx:else class="cm-bubble">{{item.content}}</view>
+          </block>
+        </view>
+      </scroll-view>
+
+      <view class="chat-send-row">
+        <input class="text-input chat-input" placeholder="输入消息..." value="{{chatInput}}" bindinput="onChatInput" />
+        <view class="primary-btn btn-sky" bindtap="onSendChat">发送</view>
+      </view>
+      <view class="modal-btn btn-cancel" style="margin-top:12rpx;" bindtap="onCloseChat">关闭</view>
+    </view>
+  </view>
+</view>

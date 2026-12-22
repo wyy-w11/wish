@@ -1,0 +1,880 @@
+// 星愿积分屋 后端 API 服务（含注册/登录、家庭绑定与管理员授权、6位ID好友申请、老年模式、私聊与群聊）
+const express = require('express');
+const cors = require('cors');
+const db = require('./db');
+
+const PORT = Number(process.env.PORT || 3001);
+const CATEGORIES = ['学习习惯', '家务劳动', '运动健康', '早睡早起'];
+const CHILD_ID = 2;
+const ROLE_AVATARS = {
+  admin: '🧑‍💼',
+  child: '👦',
+  parent: '👩',
+  grandparent: '👵',
+  friend: '👧',
+};
+
+const app = express();
+app.use(cors());
+app.use(express.json());
+
+// ---------- 工具函数 ----------
+class HttpError extends Error {
+  constructor(status, message, extra) { super(message); this.status = status; this.extra = extra; }
+}
+const wrap = (fn) => (req, res, next) => {
+  try { const r = fn(req, res, next); if (r !== undefined) res.json(r); } catch (e) { next(e); }
+};
+const USER_FIELDS = 'id, uid_code, username, name, role, avatar, bio, family_id, relation, is_family_admin, senior_mode';
+function getUser(id) {
+  return db.get(`SELECT ${USER_FIELDS} FROM users WHERE id = ?`, [Number(id)]);
+}
+function roleLabel(r) {
+  return { admin: '管理员', child: '孩子', parent: '父母', grandparent: '爷爷奶奶', friend: '小伙伴' }[r] || r;
+}
+function isAdminUser(u) {
+  return Boolean(u && (u.role === 'admin' || Number(u.is_family_admin) === 1));
+}
+function actor(req, ...roles) {
+  const id = req.header('x-user-id');
+  if (!id) throw new HttpError(401, '请先登录账号');
+  const u = getUser(id);
+  if (!u) throw new HttpError(401, '用户不存在，请重新登录');
+  if (roles.length) {
+    const allowed = roles.includes(u.role) || (roles.includes('admin') && isAdminUser(u));
+    if (!allowed) throw new HttpError(403, `当前身份（${u.name} / ${roleLabel(u.role)}）无权执行此操作`);
+  }
+  return u;
+}
+function audit(u, action, type, detail = '') {
+  db.run('INSERT INTO audit_logs (actor_id, actor_name, actor_role, action, type, detail, created_at) VALUES (?,?,?,?,?,?,?)',
+    [u.id, u.name, u.role, action, type, detail, db.now()]);
+}
+function setting(key, def) {
+  const r = db.get('SELECT value FROM settings WHERE key = ?', [key]);
+  return r ? r.value : def;
+}
+function intIn(v, name, min, max) {
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < min || n > max) throw new HttpError(400, `${name} 必须是 ${min}~${max} 之间的整数`);
+  return n;
+}
+function str(v, name, max = 200) {
+  if (typeof v !== 'string' || !v.trim()) throw new HttpError(400, `${name} 不能为空`);
+  if (v.length > max) throw new HttpError(400, `${name} 不能超过 ${max} 字`);
+  return v.trim();
+}
+function genUniqueCode(table, col) {
+  for (let i = 0; i < 50; i++) {
+    const code = String(100000 + Math.floor(Math.random() * 900000));
+    if (!db.get(`SELECT id FROM ${table} WHERE ${col} = ?`, [code])) return code;
+  }
+  return String(Date.now()).slice(-6);
+}
+
+// ---------- 私聊辅助：确保两人私聊房间存在并推送互动消息 ----------
+function ensureDirectRoom(uid1, uid2) {
+  const a = Math.min(Number(uid1), Number(uid2));
+  const b = Math.max(Number(uid1), Number(uid2));
+  const key = `dm:${a}:${b}`;
+  let room = db.get('SELECT * FROM chat_rooms WHERE direct_key = ?', [key]);
+  if (!room) {
+    const ua = getUser(a);
+    const ub = getUser(b);
+    const t = db.now();
+    const rid = db.run(
+      'INSERT INTO chat_rooms (type, name, family_id, creator_id, direct_key, created_at) VALUES (?,?,?,?,?,?)',
+      ['direct', `${ua ? ua.name : a} & ${ub ? ub.name : b}`, ua?.family_id || ub?.family_id || null, a, key, t]
+    ).lastInsertRowid;
+    db.run('INSERT OR IGNORE INTO chat_room_members (room_id, user_id, joined_at) VALUES (?,?,?)', [rid, a, t]);
+    db.run('INSERT OR IGNORE INTO chat_room_members (room_id, user_id, joined_at) VALUES (?,?,?)', [rid, b, t]);
+    room = db.get('SELECT * FROM chat_rooms WHERE id = ?', [rid]);
+  }
+  return room;
+}
+function pushDirectEvent(fromUid, toUid, msgType, content, meta = null) {
+  if (!fromUid || !toUid || Number(fromUid) === Number(toUid)) return;
+  const room = ensureDirectRoom(fromUid, toUid);
+  db.run(
+    'INSERT INTO chat_messages (room_id, sender_id, msg_type, content, meta_json, created_at) VALUES (?,?,?,?,?,?)',
+    [room.id, Number(fromUid), msgType, content, meta ? JSON.stringify(meta) : null, db.now()]
+  );
+}
+
+// ---------- 积分计算 ----------
+function balance() {
+  return db.get('SELECT COALESCE(SUM(delta),0) AS b FROM point_logs WHERE child_id = ?', [CHILD_ID]).b;
+}
+function totalEarned() {
+  return db.get('SELECT COALESCE(SUM(delta),0) AS t FROM point_logs WHERE child_id = ? AND delta > 0', [CHILD_ID]).t;
+}
+function categoryTotals() {
+  const rows = db.all(`SELECT category, SUM(delta) AS points, COUNT(*) AS count FROM point_logs
+                       WHERE child_id = ? AND type = 'task' GROUP BY category`, [CHILD_ID]);
+  return CATEGORIES.map((c) => {
+    const r = rows.find((x) => x.category === c);
+    return { category: c, points: r ? r.points : 0, count: r ? r.count : 0 };
+  });
+}
+function streakDays() {
+  const days = new Set(db.all(`SELECT DISTINCT substr(created_at,1,10) AS d FROM point_logs WHERE child_id = ? AND type = 'task'`, [CHILD_ID]).map((r) => r.d));
+  const d = new Date();
+  const key = (x) => db.fmt(x).slice(0, 10);
+  if (!days.has(key(d))) d.setDate(d.getDate() - 1);
+  let n = 0;
+  while (days.has(key(d))) { n++; d.setDate(d.getDate() - 1); }
+  return n;
+}
+const LEVELS = [
+  { min: 0, title: '星星萌新', icon: '✨' },
+  { min: 200, title: '闪亮新星', icon: '⭐' },
+  { min: 500, title: '银河探索者', icon: '🌌' },
+  { min: 1000, title: '星际小队长', icon: '🚀' },
+  { min: 2000, title: '宇宙守护者', icon: '🪐' },
+];
+function levelInfo(total) {
+  let idx = 0;
+  LEVELS.forEach((l, i) => { if (total >= l.min) idx = i; });
+  const next = LEVELS[idx + 1];
+  return {
+    level: idx + 1, title: LEVELS[idx].title, icon: LEVELS[idx].icon,
+    nextTitle: next ? next.title : null, nextMin: next ? next.min : null,
+    progress: next ? Math.round(((total - LEVELS[idx].min) / (next.min - LEVELS[idx].min)) * 100) : 100,
+  };
+}
+function badges() {
+  const cats = Object.fromEntries(categoryTotals().map((c) => [c.category, c.points]));
+  const total = totalEarned();
+  const streak = streakDays();
+  const fulfilled = db.get(`SELECT COUNT(*) AS c FROM redemptions WHERE child_id = ? AND status = 'fulfilled'`, [CHILD_ID]).c;
+  const posts = db.get('SELECT COUNT(*) AS c FROM posts WHERE author_id = ?', [CHILD_ID]).c;
+  const mk = (id, name, icon, desc, value, target) => ({ id, name, icon, desc, unlocked: value >= target, value: Math.min(value, target), target });
+  return [
+    mk('first', '初露锋芒', '🌱', '获得第一笔积分', total > 0 ? 1 : 0, 1),
+    mk('streak7', '坚持之星', '🔥', '连续打卡 7 天', streak, 7),
+    mk('study', '学习达人', '📚', '学习习惯累计 150 分', cats['学习习惯'], 150),
+    mk('chores', '家务小能手', '🧹', '家务劳动累计 60 分', cats['家务劳动'], 60),
+    mk('sports', '运动健将', '🏃', '运动健康累计 100 分', cats['运动健康'], 100),
+    mk('sleep', '早睡宝宝', '🌙', '早睡早起累计 60 分', cats['早睡早起'], 60),
+    mk('wish', '心愿达成', '🎁', '成功兑现 3 个心愿', fulfilled, 3),
+    mk('star', '人气小明星', '💖', '发布 10 条表现动态', posts, 10),
+  ];
+}
+function grandparentQuota() {
+  const limit = Number(setting('grandparent_daily_bonus_limit', '10'));
+  const used = db.get(`SELECT COALESCE(SUM(delta),0) AS u FROM point_logs WHERE child_id = ? AND type = 'bonus' AND substr(created_at,1,10) = ?`, [CHILD_ID, db.today()]).u;
+  return { limit, used, remaining: Math.max(0, limit - used) };
+}
+
+// ---------- 认证、注册与老年模式 ----------
+app.get('/api/health', wrap(() => ({ ok: true, time: db.now() })));
+
+app.post('/api/auth/register', wrap((req, res) => {
+  const b = req.body || {};
+  const username = str(b.username, '登录账号', 30);
+  const name = str(b.name || b.username, '昵称', 30);
+  const password = str(b.password, '密码', 40);
+  const role = b.role;
+  if (!['child', 'parent', 'grandparent', 'friend'].includes(role)) {
+    throw new HttpError(400, '请选择有效角色：child(孩子) / parent(父母) / grandparent(长辈) / friend(好友)');
+  }
+  if (password.length < 4) throw new HttpError(400, '密码长度至少为 4 位');
+  if (db.get('SELECT id FROM users WHERE username = ?', [username])) {
+    throw new HttpError(409, '该登录账号已被注册，请换一个账号名');
+  }
+  const uidCode = genUniqueCode('users', 'uid_code');
+  const avatar = (b.avatar || ROLE_AVATARS[role] || '🙂').toString().slice(0, 4);
+  const seniorMode = role === 'grandparent' ? 1 : 0;
+  const id = db.transaction(() => {
+    const newId = db.run(
+      `INSERT INTO users (uid_code, username, name, role, avatar, password, bio, family_id, relation, is_family_admin, senior_mode)
+       VALUES (?,?,?,?,?,?,?,?,?,0,?)`,
+      [uidCode, username, name, role, avatar, password, `${roleLabel(role)}新成员`, null, roleLabel(role), seniorMode]
+    ).lastInsertRowid;
+    if (role === 'friend' || role === 'child') {
+      db.run(
+        'INSERT OR IGNORE INTO friend_stats (user_id, total, study, chores, sports, sleep, motto) VALUES (?,?,?,?,?,?,?)',
+        [newId, 120, 40, 30, 30, 20, '刚加入星愿积分屋，一起加油！']
+      );
+    }
+    const u = getUser(newId);
+    audit(u, `新用户注册：${u.name}（ID: ${uidCode}）`, 'register', roleLabel(role));
+    return newId;
+  });
+  res.status(201);
+  return getUser(id);
+}));
+
+app.post('/api/auth/login', wrap((req) => {
+  const b = req.body || {};
+  let u = null;
+  if (b.account !== undefined && String(b.account).trim()) {
+    const acc = String(b.account).trim();
+    u = db.get('SELECT * FROM users WHERE username = ? OR uid_code = ? OR name = ?', [acc, acc, acc]);
+  } else if (b.userId !== undefined) {
+    u = db.get('SELECT * FROM users WHERE id = ?', [Number(b.userId)]);
+  }
+  if (!u || u.password !== String(b.password || '')) {
+    throw new HttpError(401, '账号或密码错误，请核对后重试');
+  }
+  audit(u, `${u.name} 登录系统`, 'login', roleLabel(u.role));
+  return getUser(u.id);
+}));
+
+app.get('/api/auth/me', wrap((req) => {
+  const u = actor(req);
+  const family = u.family_id ? db.get('SELECT * FROM families WHERE id = ?', [u.family_id]) : null;
+  const pendingFriends = db.get(`SELECT COUNT(*) AS c FROM friendships WHERE addressee_id = ? AND status = 'pending'`, [u.id]).c;
+  return { user: u, family, pendingFriends };
+}));
+
+app.put('/api/users/me/senior-mode', wrap((req) => {
+  const u = actor(req);
+  const enabled = (req.body || {}).enabled ? 1 : 0;
+  db.run('UPDATE users SET senior_mode = ? WHERE id = ?', [enabled, u.id]);
+  audit(u, `${u.name}${enabled ? '开启' : '关闭'}了老年模式`, 'config');
+  return getUser(u.id);
+}));
+
+// ---------- 家庭创建、绑定关系与管理员设置 ----------
+app.get('/api/family/current', wrap((req) => {
+  const u = actor(req);
+  if (!u.family_id) return { family: null, members: [] };
+  const family = db.get('SELECT * FROM families WHERE id = ?', [u.family_id]);
+  const members = db.all(`SELECT ${USER_FIELDS} FROM users WHERE family_id = ? ORDER BY is_family_admin DESC, id`, [u.family_id]);
+  return { family, members };
+}));
+
+app.post('/api/family/create', wrap((req, res) => {
+  const u = actor(req);
+  const b = req.body || {};
+  const famName = str(b.name, '家庭名称', 30);
+  const relation = (b.relation || roleLabel(u.role)).toString().trim().slice(0, 20);
+  const inviteCode = genUniqueCode('families', 'invite_code');
+  const fam = db.transaction(() => {
+    const t = db.now();
+    const fid = db.run('INSERT INTO families (name, invite_code, creator_id, created_at) VALUES (?,?,?,?)', [famName, inviteCode, u.id, t]).lastInsertRowid;
+    db.run('UPDATE users SET family_id = ?, relation = ?, is_family_admin = 1 WHERE id = ?', [fid, relation, u.id]);
+    const rid = db.run(
+      'INSERT INTO chat_rooms (type, name, family_id, creator_id, created_at) VALUES (?,?,?,?,?)',
+      ['family', `🏡 ${famName}群`, fid, u.id, t]
+    ).lastInsertRowid;
+    db.run('INSERT OR IGNORE INTO chat_room_members (room_id, user_id, joined_at) VALUES (?,?,?)', [rid, u.id, t]);
+    db.run('INSERT INTO chat_messages (room_id, sender_id, msg_type, content, created_at) VALUES (?,?,?,?,?)',
+      [rid, u.id, 'system', `${u.name} 创建了家庭「${famName}」（邀请码 ${inviteCode}）并成为默认管理员`, t]);
+    audit(u, `创建家庭「${famName}」`, 'family', `邀请码 ${inviteCode}`);
+    return db.get('SELECT * FROM families WHERE id = ?', [fid]);
+  });
+  res.status(201);
+  return { family: fam, user: getUser(u.id), members: db.all(`SELECT ${USER_FIELDS} FROM users WHERE family_id = ?`, [fam.id]) };
+}));
+
+app.post('/api/family/join', wrap((req) => {
+  const u = actor(req);
+  const b = req.body || {};
+  const code = str(b.inviteCode, '家庭邀请码或成员 6 位 ID', 20);
+  const relation = (b.relation || roleLabel(u.role)).toString().trim().slice(0, 20);
+  let fam = db.get('SELECT * FROM families WHERE invite_code = ?', [code]);
+  if (!fam) {
+    const inviter = db.get('SELECT family_id FROM users WHERE uid_code = ? AND family_id IS NOT NULL', [code]);
+    if (inviter) fam = db.get('SELECT * FROM families WHERE id = ?', [inviter.family_id]);
+  }
+  if (!fam) throw new HttpError(404, '未找到对应家庭，请检查 6 位家庭邀请码或家庭成员 ID');
+  db.transaction(() => {
+    const t = db.now();
+    db.run('UPDATE users SET family_id = ?, relation = ? WHERE id = ?', [fam.id, relation, u.id]);
+    const famGroup = db.get(`SELECT id FROM chat_rooms WHERE type = 'family' AND family_id = ? ORDER BY id LIMIT 1`, [fam.id]);
+    if (famGroup) {
+      db.run('INSERT OR IGNORE INTO chat_room_members (room_id, user_id, joined_at) VALUES (?,?,?)', [famGroup.id, u.id, t]);
+      db.run('INSERT INTO chat_messages (room_id, sender_id, msg_type, content, created_at) VALUES (?,?,?,?,?)',
+        [famGroup.id, u.id, 'system', `${u.name}（${relation}）已加入家庭！`, t]);
+    }
+    audit(u, `${u.name} 加入家庭「${fam.name}」`, 'family', `关系：${relation}`);
+  });
+  return {
+    family: fam,
+    user: getUser(u.id),
+    members: db.all(`SELECT ${USER_FIELDS} FROM users WHERE family_id = ? ORDER BY is_family_admin DESC, id`, [fam.id]),
+  };
+}));
+
+app.put('/api/family/members/:memberId/admin', wrap((req) => {
+  const u = actor(req);
+  if (!isAdminUser(u)) throw new HttpError(403, '仅家庭管理员可设置管理员权限');
+  const target = getUser(req.params.memberId);
+  if (!target || target.family_id !== u.family_id) throw new HttpError(404, '该成员不在当前家庭中');
+  const grant = (req.body || {}).isAdmin ? 1 : 0;
+  if (!grant) {
+    const adminCnt = db.get('SELECT COUNT(*) AS c FROM users WHERE family_id = ? AND (is_family_admin = 1 OR role = "admin")', [u.family_id]).c;
+    if (adminCnt <= 1 && isAdminUser(target)) throw new HttpError(400, '家庭至少需要保留 1 位管理员');
+  }
+  db.run('UPDATE users SET is_family_admin = ? WHERE id = ?', [grant, target.id]);
+  audit(u, `${grant ? '设置' : '取消'} ${target.name} 为家庭管理员`, 'family');
+  return {
+    member: getUser(target.id),
+    members: db.all(`SELECT ${USER_FIELDS} FROM users WHERE family_id = ? ORDER BY is_family_admin DESC, id`, [u.family_id]),
+  };
+}));
+
+// ---------- 孩子通过 6 位 ID 加好友与审批 ----------
+function getAcceptedFriendIds(uid) {
+  const rows = db.all(
+    `SELECT requester_id, addressee_id FROM friendships WHERE status = 'accepted' AND (requester_id = ? OR addressee_id = ?)`,
+    [uid, uid]
+  );
+  return rows.map((r) => (r.requester_id === uid ? r.addressee_id : r.requester_id));
+}
+
+app.get('/api/friends/requests', wrap((req) => {
+  const u = actor(req);
+  const incoming = db.all(
+    `SELECT f.*, u.uid_code, u.name, u.avatar, u.role FROM friendships f
+     JOIN users u ON u.id = f.requester_id
+     WHERE f.addressee_id = ? AND f.status = 'pending' ORDER BY f.created_at DESC`,
+    [u.id]
+  );
+  const outgoing = db.all(
+    `SELECT f.*, u.uid_code, u.name, u.avatar, u.role FROM friendships f
+     JOIN users u ON u.id = f.addressee_id
+     WHERE f.requester_id = ? ORDER BY f.created_at DESC`,
+    [u.id]
+  );
+  const friendIds = getAcceptedFriendIds(u.id);
+  const friends = friendIds.length
+    ? db.all(`SELECT ${USER_FIELDS} FROM users WHERE id IN (${friendIds.map(() => '?').join(',')})`, friendIds)
+    : [];
+  return { incoming, outgoing, friends };
+}));
+
+app.post('/api/friends/request', wrap((req, res) => {
+  const u = actor(req, 'child', 'friend');
+  const b = req.body || {};
+  const targetCode = str(b.targetUidCode, '对方 6 位 ID', 12);
+  if (!/^\d{6}$/.test(targetCode)) throw new HttpError(400, '请输入正确的 6 位数字用户 ID');
+  const target = db.get(`SELECT ${USER_FIELDS} FROM users WHERE uid_code = ?`, [targetCode]);
+  if (!target) throw new HttpError(404, `未找到 ID 为 ${targetCode} 的用户`);
+  if (target.id === u.id) throw new HttpError(400, '不能添加自己为好友');
+  if (!['child', 'friend'].includes(target.role)) throw new HttpError(400, '只能向孩子/小伙伴角色发起好友申请');
+  const ex = db.get(
+    `SELECT * FROM friendships WHERE (requester_id = ? AND addressee_id = ?) OR (requester_id = ? AND addressee_id = ?)`,
+    [u.id, target.id, target.id, u.id]
+  );
+  if (ex) {
+    if (ex.status === 'accepted') throw new HttpError(409, `你和 ${target.name} 已经是好友啦`);
+    if (ex.status === 'pending') throw new HttpError(409, '已有待处理的好友申请，请等待对方同意');
+    db.run('DELETE FROM friendships WHERE id = ?', [ex.id]);
+  }
+  const msg = (b.message || `你好，我是${u.name}（ID:${u.uid_code}），想和你加个好友一起打卡！`).toString().slice(0, 120);
+  const t = db.now();
+  const id = db.run(
+    'INSERT INTO friendships (requester_id, addressee_id, status, message, created_at, updated_at) VALUES (?,?,?,?,?,?)',
+    [u.id, target.id, 'pending', msg, t, t]
+  ).lastInsertRowid;
+  audit(u, `向 ${target.name}（ID:${targetCode}）发起好友申请`, 'friend');
+  res.status(201);
+  return { id, target, status: 'pending' };
+}));
+
+app.post('/api/friends/requests/:id/respond', wrap((req) => {
+  const u = actor(req);
+  const f = db.get('SELECT * FROM friendships WHERE id = ?', [Number(req.params.id)]);
+  if (!f) throw new HttpError(404, '好友申请不存在');
+  if (f.addressee_id !== u.id) throw new HttpError(403, '只能处理发给自己的好友申请');
+  if (f.status !== 'pending') throw new HttpError(409, '该好友申请已处理');
+  const action = (req.body || {}).action;
+  if (!['accept', 'reject'].includes(action)) throw new HttpError(400, 'action 必须为 accept 或 reject');
+  const nextStatus = action === 'accept' ? 'accepted' : 'rejected';
+  db.transaction(() => {
+    db.run('UPDATE friendships SET status = ?, updated_at = ? WHERE id = ?', [nextStatus, db.now(), f.id]);
+    const reqUser = getUser(f.requester_id);
+    if (nextStatus === 'accepted') {
+      pushDirectEvent(u.id, f.requester_id, 'system', `${u.name} 同意了你的好友申请，现在可以私聊和 PK 啦！`);
+      audit(u, `同意了 ${reqUser?.name} 的好友申请`, 'friend');
+    } else {
+      audit(u, `拒绝了 ${reqUser?.name} 的好友申请`, 'friend');
+    }
+  });
+  return { ok: true, status: nextStatus };
+}));
+
+// ---------- 私聊与群聊（家庭群 / 伙伴群） ----------
+app.get('/api/chat/contacts', wrap((req) => {
+  const u = actor(req);
+  const familyMembers = u.family_id
+    ? db.all(`SELECT ${USER_FIELDS} FROM users WHERE family_id = ? AND id <> ? ORDER BY id`, [u.family_id, u.id])
+    : [];
+  const friendIds = getAcceptedFriendIds(u.id);
+  const friends = friendIds.length
+    ? db.all(`SELECT ${USER_FIELDS} FROM users WHERE id IN (${friendIds.map(() => '?').join(',')})`, friendIds)
+    : [];
+  return { familyMembers, friends };
+}));
+
+app.get('/api/chat/rooms', wrap((req) => {
+  const u = actor(req);
+  const rooms = db.all(
+    `SELECT r.* FROM chat_rooms r
+     JOIN chat_room_members m ON m.room_id = r.id
+     WHERE m.user_id = ? ORDER BY r.id DESC`,
+    [u.id]
+  );
+  return rooms.map((r) => {
+    const members = db.all(
+      `SELECT ${USER_FIELDS} FROM users u JOIN chat_room_members m ON m.user_id = u.id WHERE m.room_id = ? ORDER BY u.id`,
+      [r.id]
+    );
+    const last = db.get(
+      `SELECT cm.*, u.name AS sender_name, u.avatar AS sender_avatar FROM chat_messages cm
+       LEFT JOIN users u ON u.id = cm.sender_id WHERE cm.room_id = ? ORDER BY cm.id DESC LIMIT 1`,
+      [r.id]
+    );
+    let displayName = r.name;
+    let displayAvatar = r.type === 'family' ? '🏡' : r.type === 'friends' ? '🚀' : '💬';
+    if (r.type === 'direct') {
+      const peer = members.find((m) => m.id !== u.id) || members[0];
+      if (peer) {
+        displayName = `${peer.name}（${peer.relation || roleLabel(peer.role)}）`;
+        displayAvatar = peer.avatar;
+      }
+    }
+    return { ...r, displayName, displayAvatar, members, lastMessage: last || null };
+  });
+}));
+
+app.post('/api/chat/direct', wrap((req) => {
+  const u = actor(req);
+  const targetId = Number((req.body || {}).targetUserId);
+  const target = getUser(targetId);
+  if (!target || target.id === u.id) throw new HttpError(400, '目标成员无效');
+  const sameFamily = u.family_id && u.family_id === target.family_id;
+  const isFriend = getAcceptedFriendIds(u.id).includes(target.id);
+  if (!sameFamily && !isFriend) throw new HttpError(403, '仅支持与同家庭成员或已同意的好友私聊');
+  const room = ensureDirectRoom(u.id, target.id);
+  return room;
+}));
+
+app.post('/api/chat/groups', wrap((req, res) => {
+  const u = actor(req);
+  const b = req.body || {};
+  const name = str(b.name, '群聊名称', 30);
+  const type = b.type === 'friends' ? 'friends' : 'family';
+  const rawIds = Array.isArray(b.memberIds) ? b.memberIds.map(Number) : [];
+  const memberSet = new Set([u.id, ...rawIds]);
+  if (memberSet.size < 2) throw new HttpError(400, '请至少选择 1 位其他成员一起建群');
+  const room = db.transaction(() => {
+    const t = db.now();
+    const rid = db.run(
+      'INSERT INTO chat_rooms (type, name, family_id, creator_id, created_at) VALUES (?,?,?,?,?)',
+      [type, name, type === 'family' ? u.family_id : null, u.id, t]
+    ).lastInsertRowid;
+    [...memberSet].forEach((uid) =>
+      db.run('INSERT OR IGNORE INTO chat_room_members (room_id, user_id, joined_at) VALUES (?,?,?)', [rid, uid, t])
+    );
+    db.run('INSERT INTO chat_messages (room_id, sender_id, msg_type, content, created_at) VALUES (?,?,?,?,?)',
+      [rid, u.id, 'system', `${u.name} 创建了${type === 'family' ? '家庭' : '伙伴'}群聊「${name}」`, t]);
+    audit(u, `创建群聊「${name}」`, 'chat', `${memberSet.size} 人`);
+    return db.get('SELECT * FROM chat_rooms WHERE id = ?', [rid]);
+  });
+  res.status(201);
+  return room;
+}));
+
+app.get('/api/chat/rooms/:roomId/messages', wrap((req) => {
+  const u = actor(req);
+  const rid = Number(req.params.roomId);
+  const mem = db.get('SELECT 1 AS ok FROM chat_room_members WHERE room_id = ? AND user_id = ?', [rid, u.id]);
+  if (!mem) throw new HttpError(403, '你不在该聊天室中');
+  return db.all(
+    `SELECT cm.*, u.name AS sender_name, u.avatar AS sender_avatar, u.role AS sender_role
+     FROM chat_messages cm LEFT JOIN users u ON u.id = cm.sender_id
+     WHERE cm.room_id = ? ORDER BY cm.id ASC`,
+    [rid]
+  ).map((m) => ({ ...m, meta: m.meta_json ? JSON.parse(m.meta_json) : null }));
+}));
+
+app.post('/api/chat/rooms/:roomId/messages', wrap((req, res) => {
+  const u = actor(req);
+  const rid = Number(req.params.roomId);
+  const mem = db.get('SELECT 1 AS ok FROM chat_room_members WHERE room_id = ? AND user_id = ?', [rid, u.id]);
+  if (!mem) throw new HttpError(403, '你不在该聊天室中');
+  const content = str((req.body || {}).content, '消息内容', 300);
+  const id = db.run(
+    'INSERT INTO chat_messages (room_id, sender_id, msg_type, content, created_at) VALUES (?,?,?,?,?)',
+    [rid, u.id, 'text', content, db.now()]
+  ).lastInsertRowid;
+  res.status(201);
+  return db.get(
+    `SELECT cm.*, u.name AS sender_name, u.avatar AS sender_avatar, u.role AS sender_role
+     FROM chat_messages cm LEFT JOIN users u ON u.id = cm.sender_id WHERE cm.id = ?`,
+    [id]
+  );
+}));
+
+// ---------- 小明成长概览与流水 ----------
+app.get('/api/child/summary', wrap(() => {
+  const child = getUser(CHILD_ID);
+  const total = totalEarned();
+  const bal = balance();
+  const top = db.get('SELECT * FROM gifts WHERE is_top_wish = 1 AND active = 1 ORDER BY id LIMIT 1') ||
+    db.get('SELECT * FROM gifts WHERE active = 1 ORDER BY cost DESC LIMIT 1');
+  const todayEarned = db.get(`SELECT COALESCE(SUM(delta),0) AS t FROM point_logs WHERE child_id = ? AND delta > 0 AND substr(created_at,1,10) = ?`, [CHILD_ID, db.today()]).t;
+  return {
+    child, balance: bal, totalEarned: total, todayEarned,
+    totalSpent: db.get(`SELECT COALESCE(-SUM(delta),0) AS s FROM point_logs WHERE child_id = ? AND type = 'redeem'`, [CHILD_ID]).s,
+    streak: streakDays(), level: levelInfo(total),
+    topWish: top ? { ...top, progress: Math.min(100, Math.round((bal / top.cost) * 100)) } : null,
+    badges: badges(), categories: categoryTotals(),
+  };
+}));
+
+app.get('/api/logs', wrap((req) => {
+  const limit = Math.min(Number(req.query.limit) || 50, 500);
+  const where = [];
+  const params = [CHILD_ID];
+  if (req.query.type) { where.push('l.type = ?'); params.push(req.query.type); }
+  return db.all(`SELECT l.*, u.name AS operator_name, u.avatar AS operator_avatar, u.role AS operator_role
+                 FROM point_logs l LEFT JOIN users u ON u.id = l.operator_id
+                 WHERE l.child_id = ? ${where.length ? 'AND ' + where.join(' AND ') : ''}
+                 ORDER BY l.created_at DESC, l.id DESC LIMIT ?`, [...params, limit]);
+}));
+
+app.get('/api/stats/trend', wrap((req) => {
+  const days = Math.min(Number(req.query.days) || 14, 60);
+  const rows = db.all(`SELECT substr(created_at,1,10) AS d,
+                         SUM(CASE WHEN delta > 0 THEN delta ELSE 0 END) AS earned,
+                         SUM(CASE WHEN delta < 0 THEN -delta ELSE 0 END) AS spent
+                       FROM point_logs WHERE child_id = ? GROUP BY d`, [CHILD_ID]);
+  const map = Object.fromEntries(rows.map((r) => [r.d, r]));
+  const out = [];
+  const start = new Date();
+  start.setDate(start.getDate() - (days - 1));
+  const startKey = db.fmt(start).slice(0, 10);
+  let running = db.get('SELECT COALESCE(SUM(delta),0) AS b FROM point_logs WHERE child_id = ? AND substr(created_at,1,10) < ?', [CHILD_ID, startKey]).b;
+  for (let i = 0; i < days; i++) {
+    const d = new Date(start); d.setDate(start.getDate() + i);
+    const k = db.fmt(d).slice(0, 10);
+    const r = map[k] || { earned: 0, spent: 0 };
+    running += r.earned - r.spent;
+    out.push({ date: k, label: k.slice(5), earned: r.earned, spent: r.spent, balance: running });
+  }
+  return out;
+}));
+app.get('/api/stats/categories', wrap(() => categoryTotals()));
+
+// ---------- 任务 CRUD ----------
+app.get('/api/tasks', wrap((req) => db.all(`SELECT * FROM tasks ${req.query.all ? '' : 'WHERE active = 1'} ORDER BY category, id`)));
+function validTask(b) {
+  const category = str(b.category, '分类', 20);
+  if (!CATEGORIES.includes(category)) throw new HttpError(400, `分类必须是：${CATEGORIES.join('/')}`);
+  return [str(b.name, '任务名称', 40), category, intIn(b.points, '分值', 1, 100), (b.icon || '⭐').toString().slice(0, 4), (b.description || '').toString().slice(0, 200), b.active === 0 || b.active === false ? 0 : 1];
+}
+app.post('/api/tasks', wrap((req, res) => {
+  const u = actor(req, 'admin');
+  const v = validTask(req.body || {});
+  const id = db.run('INSERT INTO tasks (name, category, points, icon, description, active) VALUES (?,?,?,?,?,?)', v).lastInsertRowid;
+  audit(u, `新增任务：${v[0]}（${v[1]} ${v[2]} 分）`, 'task');
+  res.status(201);
+  return db.get('SELECT * FROM tasks WHERE id = ?', [id]);
+}));
+app.put('/api/tasks/:id', wrap((req) => {
+  const u = actor(req, 'admin');
+  const old = db.get('SELECT * FROM tasks WHERE id = ?', [Number(req.params.id)]);
+  if (!old) throw new HttpError(404, '任务不存在');
+  const v = validTask({ ...old, ...req.body });
+  db.run('UPDATE tasks SET name=?, category=?, points=?, icon=?, description=?, active=? WHERE id=?', [...v, old.id]);
+  audit(u, `修改任务：${v[0]}（${old.points} → ${v[2]} 分）`, 'task');
+  return db.get('SELECT * FROM tasks WHERE id = ?', [old.id]);
+}));
+app.delete('/api/tasks/:id', wrap((req) => {
+  const u = actor(req, 'admin');
+  const old = db.get('SELECT * FROM tasks WHERE id = ?', [Number(req.params.id)]);
+  if (!old) throw new HttpError(404, '任务不存在');
+  db.run('DELETE FROM tasks WHERE id = ?', [old.id]);
+  audit(u, `删除任务：${old.name}`, 'task');
+  return { ok: true, id: old.id };
+}));
+
+// ---------- 礼物 CRUD（含实物照片 image_url） ----------
+app.get('/api/gifts', wrap((req) => {
+  const bal = balance();
+  return db.all(`SELECT * FROM gifts ${req.query.all ? '' : 'WHERE active = 1'} ORDER BY is_top_wish DESC, cost`)
+    .map((g) => ({ ...g, affordable: bal >= g.cost && g.stock > 0, progress: Math.min(100, Math.round((bal / g.cost) * 100)) }));
+}));
+function validGift(b) {
+  if (!['toy', 'privilege'].includes(b.type)) throw new HttpError(400, '礼物类型必须是 toy（实物玩具）或 privilege（愿望特权）');
+  return [
+    str(b.name, '礼物名称', 40), b.type, intIn(b.cost, '所需积分', 1, 100000), (b.icon || '🎁').toString().slice(0, 4),
+    (b.image_url || '').toString().slice(0, 300),
+    (b.description || '').toString().slice(0, 200), intIn(b.stock ?? 99, '库存', 0, 9999), b.is_top_wish ? 1 : 0, b.active === 0 || b.active === false ? 0 : 1,
+  ];
+}
+app.post('/api/gifts', wrap((req, res) => {
+  const u = actor(req, 'admin');
+  const v = validGift(req.body || {});
+  if (v[7]) db.run('UPDATE gifts SET is_top_wish = 0');
+  const id = db.run('INSERT INTO gifts (name, type, cost, icon, image_url, description, stock, is_top_wish, active) VALUES (?,?,?,?,?,?,?,?,?)', v).lastInsertRowid;
+  audit(u, `新增礼物：${v[0]}（${v[2]} 分）`, 'gift');
+  res.status(201);
+  return db.get('SELECT * FROM gifts WHERE id = ?', [id]);
+}));
+app.put('/api/gifts/:id', wrap((req) => {
+  const u = actor(req, 'admin');
+  const old = db.get('SELECT * FROM gifts WHERE id = ?', [Number(req.params.id)]);
+  if (!old) throw new HttpError(404, '礼物不存在');
+  const v = validGift({ ...old, ...req.body });
+  if (v[7]) db.run('UPDATE gifts SET is_top_wish = 0 WHERE id <> ?', [old.id]);
+  db.run('UPDATE gifts SET name=?, type=?, cost=?, icon=?, image_url=?, description=?, stock=?, is_top_wish=?, active=? WHERE id=?', [...v, old.id]);
+  audit(u, `修改礼物：${v[0]}（${old.cost} → ${v[2]} 分）`, 'gift');
+  return db.get('SELECT * FROM gifts WHERE id = ?', [old.id]);
+}));
+app.delete('/api/gifts/:id', wrap((req) => {
+  const u = actor(req, 'admin');
+  const old = db.get('SELECT * FROM gifts WHERE id = ?', [Number(req.params.id)]);
+  if (!old) throw new HttpError(404, '礼物不存在');
+  db.run('DELETE FROM gifts WHERE id = ?', [old.id]);
+  audit(u, `删除礼物：${old.name}`, 'gift');
+  return { ok: true, id: old.id };
+}));
+
+// ---------- 父母打分（自动推送至私聊框） ----------
+app.post('/api/scores', wrap((req, res) => {
+  const u = actor(req, 'parent', 'admin');
+  const b = req.body || {};
+  const task = db.get('SELECT * FROM tasks WHERE id = ? AND active = 1', [Number(b.taskId)]);
+  if (!task) throw new HttpError(404, '任务不存在或已停用');
+  const max = Number(setting('parent_max_task_points', '30'));
+  const points = intIn(b.points ?? task.points, '分值', 1, max);
+  const comment = (b.comment || '').toString().slice(0, 200);
+  const log = db.transaction(() => {
+    const id = db.run(`INSERT INTO point_logs (child_id, delta, type, category, task_id, description, comment, operator_id, created_at)
+                       VALUES (?,?,?,?,?,?,?,?,?)`, [CHILD_ID, points, 'task', task.category, task.id, task.name, comment, u.id, db.now()]).lastInsertRowid;
+    audit(u, `${u.name}为小明加 ${points} 分：${task.name}`, 'points', comment);
+    pushDirectEvent(u.id, CHILD_ID, 'score', `${u.name}为你打分 +${points} 分：${task.name}`, { taskName: task.name, points, comment });
+    return db.get('SELECT * FROM point_logs WHERE id = ?', [id]);
+  });
+  res.status(201);
+  return { log, balance: balance() };
+}));
+
+// ---------- 礼物兑换与发奖（自动推送至私聊框） ----------
+app.get('/api/redemptions', wrap((req) => {
+  const params = [];
+  let where = '';
+  if (req.query.status) { where = 'WHERE r.status = ?'; params.push(req.query.status); }
+  return db.all(`SELECT r.*, g.icon, g.image_url, g.type, u.name AS fulfilled_by_name FROM redemptions r
+                 LEFT JOIN gifts g ON g.id = r.gift_id LEFT JOIN users u ON u.id = r.fulfilled_by
+                 ${where} ORDER BY r.status = 'pending' DESC, r.created_at DESC`, params);
+}));
+app.post('/api/redemptions', wrap((req, res) => {
+  const u = actor(req, 'child');
+  const gift = db.get('SELECT * FROM gifts WHERE id = ? AND active = 1', [Number((req.body || {}).giftId)]);
+  if (!gift) throw new HttpError(404, '礼物不存在或已下架');
+  if (gift.stock <= 0) throw new HttpError(409, '该礼物库存不足，请换一个心愿吧');
+  const bal = balance();
+  if (bal < gift.cost) {
+    throw new HttpError(400, `积分不足：兑换「${gift.name}」需要 ${gift.cost} 分，当前仅有 ${bal} 分，还差 ${gift.cost - bal} 分`,
+      { code: 'INSUFFICIENT_POINTS', need: gift.cost, balance: bal, short: gift.cost - bal });
+  }
+  const r = db.transaction(() => {
+    const t = db.now();
+    db.run(`INSERT INTO point_logs (child_id, delta, type, category, description, operator_id, created_at) VALUES (?,?,?,?,?,?,?)`,
+      [CHILD_ID, -gift.cost, 'redeem', '礼物兑换', `兑换心愿：${gift.name}`, u.id, t]);
+    db.run('UPDATE gifts SET stock = stock - 1 WHERE id = ?', [gift.id]);
+    const id = db.run(`INSERT INTO redemptions (gift_id, child_id, gift_name, cost, status, created_at) VALUES (?,?,?,?, 'pending', ?)`,
+      [gift.id, CHILD_ID, gift.name, gift.cost, t]).lastInsertRowid;
+    audit(u, `${u.name}兑换心愿：${gift.name}（-${gift.cost} 分）`, 'redeem', '待父母兑现');
+    // 推送给家庭内的父母（优先妈妈）
+    const parent = db.get(`SELECT id FROM users WHERE family_id = ? AND role = 'parent' ORDER BY id LIMIT 1`, [u.family_id]);
+    if (parent) {
+      pushDirectEvent(u.id, parent.id, 'redeem', `${u.name}申请兑换心愿：【${gift.name}】（消耗 ${gift.cost} 分）`, { giftName: gift.name, cost: gift.cost });
+    }
+    return db.get('SELECT * FROM redemptions WHERE id = ?', [id]);
+  });
+  res.status(201);
+  return { redemption: r, balance: balance() };
+}));
+app.post('/api/redemptions/:id/fulfill', wrap((req) => {
+  const u = actor(req, 'parent', 'admin');
+  const r = db.get('SELECT * FROM redemptions WHERE id = ?', [Number(req.params.id)]);
+  if (!r) throw new HttpError(404, '兑换记录不存在');
+  if (r.status === 'fulfilled') throw new HttpError(409, '该心愿已经兑现过了');
+  db.transaction(() => {
+    db.run(`UPDATE redemptions SET status = 'fulfilled', fulfilled_at = ?, fulfilled_by = ? WHERE id = ?`, [db.now(), u.id, r.id]);
+    audit(u, `确认兑现：${r.gift_name}`, 'redeem', '已发放');
+    pushDirectEvent(u.id, r.child_id, 'fulfill', `${u.name}已确认发放奖励：【${r.gift_name}】`, { giftName: r.gift_name, cost: r.cost });
+  });
+  return db.get('SELECT * FROM redemptions WHERE id = ?', [r.id]);
+}));
+
+// ---------- 动态、点赞、评论、宠爱加分（自动推送至私聊框） ----------
+function postDetail(p, viewerId) {
+  const likes = db.all(`SELECT l.user_id, u.name, u.avatar, u.role FROM post_likes l JOIN users u ON u.id = l.user_id WHERE l.post_id = ? ORDER BY l.id`, [p.id]);
+  const comments = db.all(`SELECT c.*, u.name, u.avatar, u.role FROM comments c JOIN users u ON u.id = c.user_id WHERE c.post_id = ? ORDER BY c.created_at, c.id`, [p.id]);
+  const author = getUser(p.author_id);
+  return {
+    ...p, author, likes, comments, likeCount: likes.length,
+    liked: viewerId ? likes.some((l) => l.user_id === Number(viewerId)) : false,
+    bonusTotal: comments.reduce((s, c) => s + c.bonus, 0),
+  };
+}
+app.get('/api/posts', wrap((req) => db.all('SELECT * FROM posts ORDER BY created_at DESC, id DESC').map((p) => postDetail(p, req.header('x-user-id')))));
+app.post('/api/posts', wrap((req, res) => {
+  const u = actor(req, 'child');
+  const b = req.body || {};
+  const content = str(b.content, '动态内容', 300);
+  const category = CATEGORIES.includes(b.category) ? b.category : '学习习惯';
+  const id = db.run('INSERT INTO posts (author_id, content, emoji, category, created_at) VALUES (?,?,?,?,?)', [u.id, content, (b.emoji || '🌟').toString().slice(0, 4), category, db.now()]).lastInsertRowid;
+  audit(u, `${u.name}发布表现动态：${content.slice(0, 16)}`, 'post', category);
+  res.status(201);
+  return postDetail(db.get('SELECT * FROM posts WHERE id = ?', [id]), u.id);
+}));
+function findPost(id) {
+  const p = db.get('SELECT * FROM posts WHERE id = ?', [Number(id)]);
+  if (!p) throw new HttpError(404, '动态不存在');
+  return p;
+}
+app.post('/api/posts/:id/like', wrap((req) => {
+  const u = actor(req);
+  const p = findPost(req.params.id);
+  const ex = db.get('SELECT id FROM post_likes WHERE post_id = ? AND user_id = ?', [p.id, u.id]);
+  if (ex) {
+    db.run('DELETE FROM post_likes WHERE id = ?', [ex.id]);
+    audit(u, `${u.name} 取消点赞动态 #${p.id}`, 'like');
+  } else {
+    db.run('INSERT INTO post_likes (post_id, user_id, created_at) VALUES (?,?,?)', [p.id, u.id, db.now()]);
+    audit(u, `${u.name} 点赞了动态 #${p.id}`, 'like');
+  }
+  return postDetail(p, u.id);
+}));
+app.post('/api/posts/:id/comments', wrap((req, res) => {
+  const u = actor(req);
+  const p = findPost(req.params.id);
+  const content = str((req.body || {}).content, '评论内容', 200);
+  db.run('INSERT INTO comments (post_id, user_id, content, bonus, created_at) VALUES (?,?,?,0,?)', [p.id, u.id, content, db.now()]);
+  audit(u, `${u.name} 评论：${content}`, 'comment', `动态 #${p.id}`);
+  res.status(201);
+  return postDetail(p, u.id);
+}));
+app.get('/api/grandparent/quota', wrap(() => grandparentQuota()));
+app.post('/api/posts/:id/bonus', wrap((req, res) => {
+  const u = actor(req, 'grandparent');
+  const p = findPost(req.params.id);
+  const b = req.body || {};
+  const points = Number(b.points);
+  if (![2, 5].includes(points)) throw new HttpError(400, '宠爱加分只能选择 +2 或 +5 分');
+  const q = grandparentQuota();
+  if (points > q.remaining) {
+    throw new HttpError(400, `今日宠爱加分额度不足：每日上限 ${q.limit} 分，今天已加 ${q.used} 分，仅剩 ${q.remaining} 分`,
+      { code: 'BONUS_LIMIT_EXCEEDED', ...q });
+  }
+  const content = ((b.comment || '').toString().trim() || `${u.name}的宠爱加分 +${points}，乖孙真棒！`).slice(0, 200);
+  db.transaction(() => {
+    const t = db.now();
+    db.run('INSERT INTO comments (post_id, user_id, content, bonus, created_at) VALUES (?,?,?,?,?)', [p.id, u.id, content, points, t]);
+    db.run(`INSERT INTO point_logs (child_id, delta, type, category, description, comment, operator_id, created_at) VALUES (?,?,?,?,?,?,?,?)`,
+      [CHILD_ID, points, 'bonus', '宠爱加分', `${u.name}额外宠爱加分`, content, u.id, t]);
+    audit(u, `${u.name}为小明额外宠爱加 ${points} 分`, 'bonus', `动态 #${p.id}`);
+    pushDirectEvent(u.id, CHILD_ID, 'bonus', `${u.name}送出宠爱加分 +${points} 分：${content}`, { points });
+  });
+  res.status(201);
+  return { post: postDetail(p, u.id), quota: grandparentQuota(), balance: balance() };
+}));
+
+// ---------- 好友排行榜与 PK（仅展示已同意的好友） ----------
+function xiaomingStats() {
+  const c = Object.fromEntries(categoryTotals().map((x) => [x.category, x.points]));
+  const child = getUser(CHILD_ID);
+  return {
+    user_id: CHILD_ID, uid_code: child.uid_code, name: child.name, avatar: child.avatar, total: totalEarned(),
+    study: c['学习习惯'], chores: c['家务劳动'], sports: c['运动健康'], sleep: c['早睡早起'], motto: '我要成为宇航员 🚀', isChild: true,
+  };
+}
+function acceptedFriendsStats() {
+  const ids = getAcceptedFriendIds(CHILD_ID);
+  if (!ids.length) return [];
+  return db.all(
+    `SELECT f.*, u.uid_code, u.name, u.avatar FROM friend_stats f
+     JOIN users u ON u.id = f.user_id WHERE f.user_id IN (${ids.map(() => '?').join(',')})`,
+    ids
+  ).map((f) => ({ ...f, isChild: false }));
+}
+app.get('/api/friends/leaderboard', wrap(() => [xiaomingStats(), ...acceptedFriendsStats()]
+  .sort((a, b) => b.total - a.total).map((x, i) => ({ ...x, rank: i + 1 }))));
+app.get('/api/friends/compare/:friendId', wrap((req) => {
+  const f = acceptedFriendsStats().find((x) => x.user_id === Number(req.params.friendId));
+  if (!f) throw new HttpError(404, '对方尚未成为你的好友或不存在');
+  const me = xiaomingStats();
+  const dims = [['study', '学习'], ['chores', '家务'], ['sports', '运动'], ['sleep', '作息'], ['total', '总积分']].map(([k, label]) => ({
+    key: k, label, me: me[k], friend: f[k], winner: me[k] === f[k] ? 'tie' : me[k] > f[k] ? 'me' : 'friend',
+  }));
+  const meWins = dims.filter((d) => d.winner === 'me').length;
+  const fWins = dims.filter((d) => d.winner === 'friend').length;
+  const best = dims.filter((d) => d.key !== 'total' && d.winner === 'me').map((d) => d.label);
+  const weak = dims.filter((d) => d.key !== 'total' && d.winner === 'friend').map((d) => d.label);
+  let verdict;
+  if (meWins > fWins) verdict = `小明以 ${meWins}:${fWins} 领先${f.name}！${best.join('、')}是强项，${weak.length ? `${weak.join('、')}还可以向${f.name}学习哦～` : '全面开花，太厉害啦！'}`;
+  else if (meWins < fWins) verdict = `${f.name}以 ${fWins}:${meWins} 暂时领先！小明在${weak.join('、')}上要加把劲，${best.length ? `不过${best.join('、')}可是你的王牌 💪` : '一起冲鸭！'}`;
+  else verdict = `势均力敌 ${meWins}:${fWins}！小明和${f.name}是最佳拍档，一起进步吧 🤝`;
+  return { me, friend: f, dims, score: { me: meWins, friend: fWins }, verdict };
+}));
+
+// ---------- 系统设置、KPI 与审计 ----------
+app.get('/api/settings', wrap(() => db.all('SELECT * FROM settings ORDER BY key')));
+app.put('/api/settings', wrap((req) => {
+  const u = actor(req, 'admin');
+  const b = req.body || {};
+  const changes = [];
+  if (b.grandparent_daily_bonus_limit !== undefined) {
+    const v = intIn(b.grandparent_daily_bonus_limit, '爷爷奶奶每日加分上限', 0, 100);
+    db.run('UPDATE settings SET value = ?, updated_at = ? WHERE key = ?', [String(v), db.now(), 'grandparent_daily_bonus_limit']);
+    changes.push(`爷爷奶奶每日加分上限 = ${v}`);
+  }
+  if (b.parent_max_task_points !== undefined) {
+    const v = intIn(b.parent_max_task_points, '父母单次打分上限', 1, 100);
+    db.run('UPDATE settings SET value = ?, updated_at = ? WHERE key = ?', [String(v), db.now(), 'parent_max_task_points']);
+    changes.push(`父母单次打分上限 = ${v}`);
+  }
+  if (b.family_name !== undefined) {
+    const v = str(b.family_name, '家庭积分屋名称', 30);
+    db.run('UPDATE settings SET value = ?, updated_at = ? WHERE key = ?', [v, db.now(), 'family_name']);
+    changes.push(`家庭名称 = ${v}`);
+  }
+  if (!changes.length) throw new HttpError(400, '没有可更新的参数');
+  audit(u, `修改系统规则：${changes.join('；')}`, 'config');
+  return db.all('SELECT * FROM settings ORDER BY key');
+}));
+
+app.get('/api/admin/kpi', wrap(() => ({
+  balance: balance(), totalEarned: totalEarned(),
+  weekEarned: db.get(`SELECT COALESCE(SUM(delta),0) AS s FROM point_logs WHERE child_id = ? AND delta > 0 AND created_at >= ?`,
+    [CHILD_ID, db.fmt(new Date(Date.now() - 7 * 864e5))]).s,
+  activeTasks: db.get('SELECT COUNT(*) AS c FROM tasks WHERE active = 1').c,
+  totalTasks: db.get('SELECT COUNT(*) AS c FROM tasks').c,
+  gifts: db.get('SELECT COUNT(*) AS c FROM gifts WHERE active = 1').c,
+  pendingRedemptions: db.get(`SELECT COUNT(*) AS c FROM redemptions WHERE status = 'pending'`).c,
+  totalRedemptions: db.get('SELECT COUNT(*) AS c FROM redemptions').c,
+  users: db.get('SELECT COUNT(*) AS c FROM users').c,
+  auditCount: db.get('SELECT COUNT(*) AS c FROM audit_logs').c,
+  todayActions: db.get('SELECT COUNT(*) AS c FROM audit_logs WHERE substr(created_at,1,10) = ?', [db.today()]).c,
+})));
+
+app.get('/api/audit', wrap((req) => {
+  const where = [];
+  const params = [];
+  if (req.query.role) { where.push('actor_role = ?'); params.push(req.query.role); }
+  if (req.query.type) { where.push('type = ?'); params.push(req.query.type); }
+  const limit = Math.min(Number(req.query.limit) || 200, 1000);
+  return db.all(`SELECT * FROM audit_logs ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY created_at DESC, id DESC LIMIT ?`, [...params, limit]);
+}));
+
+app.use('/api', (req, res) => res.status(404).json({ error: '接口不存在' }));
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, next) => {
+  const status = err.status || 500;
+  if (status >= 500) console.error(err);
+  res.status(status).json({ error: err.message || '服务器内部错误', ...(err.extra || {}) });
+});
+
+db.init().then(() => {
+  app.listen(PORT, () => console.log(`[server] 星愿积分屋后端已启动: http://localhost:${PORT}/api`));
+}).catch((e) => { console.error('数据库初始化失败', e); process.exit(1); });

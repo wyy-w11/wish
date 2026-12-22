@@ -1,0 +1,41 @@
+<view class="logs-page">
+  <view class="top-tabs">
+    <view class="top-tab {{tab === 'points' ? 'top-tab-active' : ''}}" data-tab="points" bindtap="onSwitchTab">💰 积分收支明细</view>
+    <view class="top-tab {{tab === 'audit' ? 'top-tab-active' : ''}}" data-tab="audit" bindtap="onSwitchTab">🛡️ 全量操作审计</view>
+  </view>
+
+  <block wx:if="{{tab === 'points'}}">
+    <view class="filter-bar">
+      <view class="f-chip {{typeFilter === '' ? 'f-active' : ''}}" data-type="" bindtap="onTypeFilter">全部</view>
+      <view class="f-chip {{typeFilter === 'task' ? 'f-active' : ''}}" data-type="task" bindtap="onTypeFilter">父母打分</view>
+      <view class="f-chip {{typeFilter === 'bonus' ? 'f-active' : ''}}" data-type="bonus" bindtap="onTypeFilter">长辈加分</view>
+      <view class="f-chip {{typeFilter === 'redeem' ? 'f-active' : ''}}" data-type="redeem" bindtap="onTypeFilter">心愿兑换</view>
+    </view>
+
+    <view wx:if="{{logs.length === 0}}" class="empty-tip">暂无对应积分流水记录</view>
+    <view wx:for="{{logs}}" wx:key="id" class="log-card">
+      <view class="log-left">
+        <text class="log-avatar">{{item.operator_avatar}}</text>
+        <view class="log-info">
+          <text class="log-desc">{{item.description}}</text>
+          <text wx:if="{{item.comment}}" class="log-comment">“{{item.comment}}”</text>
+          <text class="log-meta">{{item.operator_name}} · {{item.created_at}}</text>
+        </view>
+      </view>
+      <text class="log-delta {{item.delta >= 0 ? 'delta-pos' : 'delta-neg'}}">
+        {{item.delta >= 0 ? '+' + item.delta : item.delta}}
+      </text>
+    </view>
+  </block>
+
+  <block wx:else>
+    <view wx:if="{{auditLogs.length === 0}}" class="empty-tip">暂无审计记录</view>
+    <view wx:for="{{auditLogs}}" wx:key="id" class="audit-card">
+      <view class="audit-head">
+        <text class="audit-actor">{{item.actor_name}}（{{item.actor_role}}）· {{item.action}}</text>
+        <text class="audit-time">{{item.created_at}}</text>
+      </view>
+      <text class="audit-detail">{{item.detail}}</text>
+    </view>
+  </block>
+</view>
