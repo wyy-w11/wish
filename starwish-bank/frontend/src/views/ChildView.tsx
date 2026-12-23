@@ -5,7 +5,7 @@ import type { Gift, PointLog, Post, Redemption, Summary, WishPlan } from '../typ
 import { CATEGORIES, CATEGORY_META } from '../theme';
 import { Card, Empty, Loading, Modal, Progress, SectionTitle, StatPill, celebrate, timeAgo, useApi, useApp } from '../components/common';
 import PostCard from '../components/PostCard';
-import GrowthPlanet from '../components/GrowthPlanet';
+import GrowthPlanet, { BUILDING_LINES, getBuildingStage } from '../components/GrowthPlanet';
 import WishPlannerModal from '../components/WishPlannerModal';
 import { StarBankPanel, GachaAndCoopPanel } from '../components/StarBankAndPlay';
 import WishProposalPanel from '../components/WishProposalPanel';
@@ -36,6 +36,9 @@ export default function ChildView({ activeTab = 'overview', onNavigate }: { acti
   const [picked, setPicked] = useState<Gift | null>(null);
   const [plannerOpen, setPlannerOpen] = useState(false);
   const [plannerGiftId, setPlannerGiftId] = useState<number | undefined>(undefined);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [bioDraft, setBioDraft] = useState('');
+  const [showBldDraft, setShowBldDraft] = useState(true);
   const [busy, setBusy] = useState(false);
   const [content, setContent] = useState('');
   const [category, setCategory] = useState(CATEGORIES[0]);
@@ -70,8 +73,27 @@ export default function ChildView({ activeTab = 'overview', onNavigate }: { acti
     } catch (e) { toast((e as Error).message, 'error'); }
   };
 
+  const openProfile = () => {
+    setBioDraft(s?.child.bio || user.bio || '');
+    setShowBldDraft(Number(s?.child.show_buildings ?? user.show_buildings ?? 1) !== 0);
+    setProfileOpen(true);
+  };
+
+  const saveProfile = async () => {
+    setBusy(true);
+    try {
+      await api.put('/users/me/profile', { bio: bioDraft, show_buildings: showBldDraft });
+      toast('✅ 个人介绍与高等级建筑展示设置已保存！', 'success');
+      setProfileOpen(false);
+      refresh();
+    } catch (e) { toast((e as Error).message, 'error'); } finally { setBusy(false); }
+  };
+
   if (!s) return <Loading />;
   const short = picked ? picked.cost - s.balance : 0;
+  const catMap = Object.fromEntries(s.categories.map((c) => [c.category, c.points]));
+  const unlockedHighBuildings = BUILDING_LINES.map((l) => ({ line: l, ...getBuildingStage(l, catMap[l.cat] || 0) })).filter((x) => x.cur.lv >= 2);
+  const showBuildingsOnProfile = Number(s.child.show_buildings ?? 1) !== 0;
 
   return (
     <div className="space-y-6">
@@ -84,10 +106,23 @@ export default function ChildView({ activeTab = 'overview', onNavigate }: { acti
               <div className="flex items-center gap-4">
                 <div className="animate-floaty flex h-20 w-20 items-center justify-center rounded-full border-4 border-white/70 bg-white/30 text-5xl shadow-lg">{user.avatar || s.child.avatar}</div>
                 <div>
-                  <div className="brand-title text-3xl font-extrabold">Hi，{user.name || s.child.name}！</div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="brand-title text-3xl font-extrabold">Hi，{user.name || s.child.name}！</div>
+                    <button onClick={openProfile} className="rounded-full bg-white/25 px-2.5 py-1 text-xs font-bold hover:bg-white/35">✏️ 个人介绍与建筑展示</button>
+                  </div>
                   <div className="mt-1 inline-flex items-center gap-1 rounded-full bg-white/25 px-3 py-1 text-xs font-semibold">
                     {s.level.icon} Lv.{s.level.level} {s.level.title}
                   </div>
+                  {(s.child.bio || user.bio) && <div className="mt-1 text-xs opacity-95">“{s.child.bio || user.bio}”</div>}
+                  {showBuildingsOnProfile && unlockedHighBuildings.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {unlockedHighBuildings.map((b) => (
+                        <span key={b.line.cat} className="rounded-full bg-amber-300/90 px-2.5 py-0.5 text-[11px] font-extrabold text-slate-900 shadow-sm">
+                          {b.cur.emoji} {b.cur.name} Lv.{b.cur.lv}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
               <div className="grid flex-1 grid-cols-2 gap-3 md:grid-cols-4">
@@ -307,6 +342,24 @@ export default function ChildView({ activeTab = 'overview', onNavigate }: { acti
       {gifts.data && (
         <WishPlannerModal open={plannerOpen} onClose={() => setPlannerOpen(false)} gifts={gifts.data} balance={s.balance} defaultGiftId={plannerGiftId} />
       )}
+
+      {/* 个人介绍 & 高等级建筑展示开关弹窗 */}
+      <Modal open={profileOpen} onClose={() => setProfileOpen(false)} title="✏️ 个人介绍与高等级建筑展示设置">
+        <div className="space-y-4">
+          <div>
+            <label className="mb-1 block text-xs font-bold text-slate-600">我的个性简介</label>
+            <input className="input" maxLength={100} placeholder="例如：三年级小小宇航员，目标是建起星光图书馆大楼！" value={bioDraft} onChange={(e) => setBioDraft(e.target.value)} />
+          </div>
+          <label className="flex cursor-pointer items-center justify-between rounded-2xl border-2 border-amber-200 bg-amber-50 p-3.5">
+            <div>
+              <div className="text-sm font-bold text-slate-800">🏛️ 在个人介绍栏展示我的高等级建筑（Lv.2 及以上）</div>
+              <div className="text-xs text-slate-500">开启后，你的木屋/书院/气派摩天大楼徽章将闪耀在主页名片上！</div>
+            </div>
+            <input type="checkbox" className="h-5 w-5 accent-amber-500" checked={showBldDraft} onChange={(e) => setShowBldDraft(e.target.checked)} />
+          </label>
+          <button disabled={busy} onClick={saveProfile} className="btn w-full bg-gradient-to-r from-sky-500 to-amber-400 py-3 text-white shadow">保存设置</button>
+        </div>
+      </Modal>
     </div>
   );
 }

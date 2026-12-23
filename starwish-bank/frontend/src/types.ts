@@ -12,6 +12,7 @@ export interface User {
   relation?: string | null;
   is_family_admin?: number;
   senior_mode?: number;
+  show_buildings?: number;
 }
 
 export interface Family {

@@ -32,9 +32,21 @@ const wrap = (fn) => async (req, res, next) => {
     next(e);
   }
 };
-const USER_FIELDS = 'id, uid_code, username, name, role, avatar, bio, family_id, relation, is_family_admin, senior_mode';
+const USER_FIELDS = 'id, uid_code, username, name, role, avatar, bio, family_id, relation, is_family_admin, senior_mode, show_buildings';
 async function getUser(id) {
   return db.get(`SELECT ${USER_FIELDS} FROM users WHERE id = ?`, [Number(id)]);
+}
+async function resolveChildId(req) {
+  const viewerId = req && req.header ? req.header('x-user-id') : null;
+  if (!viewerId) return CHILD_ID;
+  const u = await getUser(viewerId);
+  if (!u) return CHILD_ID;
+  if (u.role === 'child') return Number(u.id);
+  if (u.family_id) {
+    const famChild = await db.get(`SELECT id FROM users WHERE family_id = ? AND role = 'child' ORDER BY id LIMIT 1`, [u.family_id]);
+    if (famChild) return Number(famChild.id);
+  }
+  return CHILD_ID;
 }
 function roleLabel(r) {
   return { admin: '管理员', child: '孩子', parent: '父母', grandparent: '爷爷奶奶', friend: '小伙伴' }[r] || r;
@@ -119,30 +131,30 @@ async function pushFamilyBroadcast(senderId, content, msgType = 'system', meta =
   );
 }
 
-// ---------- 积分计算 ----------
-async function balance() {
-  const r = await db.get('SELECT COALESCE(SUM(delta),0) AS b FROM point_logs WHERE child_id = ?', [CHILD_ID]);
+// ---------- 积分计算（支持多孩子数据隔离） ----------
+async function balance(cid = CHILD_ID) {
+  const r = await db.get('SELECT COALESCE(SUM(delta),0) AS b FROM point_logs WHERE child_id = ?', [cid]);
   return Number(r ? r.b : 0);
 }
-async function totalEarned() {
-  const r = await db.get('SELECT COALESCE(SUM(delta),0) AS t FROM point_logs WHERE child_id = ? AND delta > 0', [CHILD_ID]);
+async function totalEarned(cid = CHILD_ID) {
+  const r = await db.get('SELECT COALESCE(SUM(delta),0) AS t FROM point_logs WHERE child_id = ? AND delta > 0', [cid]);
   return Number(r ? r.t : 0);
 }
-async function categoryTotals() {
+async function categoryTotals(cid = CHILD_ID) {
   const rows = await db.all(
     `SELECT category, SUM(delta) AS points, COUNT(*) AS count FROM point_logs
      WHERE child_id = ? AND type = 'task' GROUP BY category`,
-    [CHILD_ID]
+    [cid]
   );
   return CATEGORIES.map((c) => {
     const r = rows.find((x) => x.category === c);
     return { category: c, points: r ? Number(r.points) : 0, count: r ? Number(r.count) : 0 };
   });
 }
-async function streakDays() {
+async function streakDays(cid = CHILD_ID) {
   const rows = await db.all(
     `SELECT DISTINCT substr(created_at,1,10) AS d FROM point_logs WHERE child_id = ? AND type = 'task'`,
-    [CHILD_ID]
+    [cid]
   );
   const days = new Set(rows.map((r) => r.d));
   const d = new Date();
@@ -169,12 +181,12 @@ function levelInfo(total) {
     progress: next ? Math.round(((total - LEVELS[idx].min) / (next.min - LEVELS[idx].min)) * 100) : 100,
   };
 }
-async function badges() {
-  const cats = Object.fromEntries((await categoryTotals()).map((c) => [c.category, c.points]));
-  const total = await totalEarned();
-  const streak = await streakDays();
-  const fulfilled = Number((await db.get(`SELECT COUNT(*) AS c FROM redemptions WHERE child_id = ? AND status = 'fulfilled'`, [CHILD_ID])).c);
-  const posts = Number((await db.get('SELECT COUNT(*) AS c FROM posts WHERE author_id = ?', [CHILD_ID])).c);
+async function badges(cid = CHILD_ID) {
+  const cats = Object.fromEntries((await categoryTotals(cid)).map((c) => [c.category, c.points]));
+  const total = await totalEarned(cid);
+  const streak = await streakDays(cid);
+  const fulfilled = Number((await db.get(`SELECT COUNT(*) AS c FROM redemptions WHERE child_id = ? AND status = 'fulfilled'`, [cid])).c);
+  const posts = Number((await db.get('SELECT COUNT(*) AS c FROM posts WHERE author_id = ?', [cid])).c);
   const mk = (id, name, icon, desc, value, target) => ({ id, name, icon, desc, unlocked: value >= target, value: Math.min(value, target), target });
   return [
     mk('first', '初露锋芒', '🌱', '获得第一笔积分', total > 0 ? 1 : 0, 1),
@@ -263,6 +275,16 @@ app.put('/api/users/me/senior-mode', wrap(async (req) => {
   const enabled = (req.body || {}).enabled ? 1 : 0;
   await db.run('UPDATE users SET senior_mode = ? WHERE id = ?', [enabled, u.id]);
   await audit(u, `${u.name}${enabled ? '开启' : '关闭'}了老年模式`, 'config');
+  return getUser(u.id);
+}));
+
+app.put('/api/users/me/profile', wrap(async (req) => {
+  const u = await actor(req);
+  const b = req.body || {};
+  const bio = b.bio !== undefined ? String(b.bio).trim().slice(0, 120) : (u.bio || '');
+  const showBuildings = b.show_buildings !== undefined ? (b.show_buildings ? 1 : 0) : (Number(u.show_buildings) === 0 ? 0 : 1);
+  await db.run('UPDATE users SET bio = ?, show_buildings = ? WHERE id = ?', [bio, showBuildings, u.id]);
+  await audit(u, `${u.name}更新了个人介绍与建筑展示设置`, 'config');
   return getUser(u.id);
 }));
 
@@ -552,43 +574,43 @@ app.post('/api/chat/rooms/:roomId/messages', wrap(async (req, res) => {
   );
 }));
 
-// ---------- 小明成长概览与流水 ----------
+// ---------- 孩子成长概览与流水（按当前登录孩子动态隔离） ----------
 app.get('/api/child/summary', wrap(async (req) => {
-  const viewerId = req.header('x-user-id');
-  const viewer = viewerId ? await getUser(viewerId) : null;
-  const child = (viewer && viewer.role === 'child') ? viewer : await getUser(CHILD_ID);
-  const total = await totalEarned();
-  const bal = await balance();
+  const cid = await resolveChildId(req);
+  const child = await getUser(cid);
+  const total = await totalEarned(cid);
+  const bal = await balance(cid);
   const top = (await db.get('SELECT * FROM gifts WHERE is_top_wish = 1 AND active = 1 ORDER BY id LIMIT 1')) ||
     (await db.get('SELECT * FROM gifts WHERE active = 1 ORDER BY cost DESC LIMIT 1'));
   const todayEarned = Number((await db.get(
     `SELECT COALESCE(SUM(delta),0) AS t FROM point_logs WHERE child_id = ? AND delta > 0 AND substr(created_at,1,10) = ?`,
-    [CHILD_ID, db.today()]
+    [cid, db.today()]
   )).t);
   const totalSpent = Number((await db.get(
     `SELECT COALESCE(-SUM(delta),0) AS s FROM point_logs WHERE child_id = ? AND type = 'redeem'`,
-    [CHILD_ID]
+    [cid]
   )).s);
   const savingsTotal = Number((await db.get(
     `SELECT COALESCE(SUM(principal),0) AS s FROM savings_deposits WHERE child_id = ? AND status = 'active'`,
-    [CHILD_ID]
+    [cid]
   )).s);
   const crowdfundTotal = top
-    ? Number((await db.get(`SELECT COALESCE(SUM(points),0) AS s FROM wish_crowdfunds WHERE child_id = ? AND gift_id = ?`, [CHILD_ID, top.id])).s)
+    ? Number((await db.get(`SELECT COALESCE(SUM(points),0) AS s FROM wish_crowdfunds WHERE child_id = ? AND gift_id = ?`, [cid, top.id])).s)
     : 0;
   return {
     child, balance: bal, totalEarned: total, todayEarned, totalSpent,
     savingsTotal, crowdfundTotal,
-    streak: await streakDays(), level: levelInfo(total),
+    streak: await streakDays(cid), level: levelInfo(total),
     topWish: top ? { ...top, progress: Math.min(100, Math.round((bal / top.cost) * 100)) } : null,
-    badges: await badges(), categories: await categoryTotals(),
+    badges: await badges(cid), categories: await categoryTotals(cid),
   };
 }));
 
 app.get('/api/logs', wrap(async (req) => {
+  const cid = await resolveChildId(req);
   const limit = Math.min(Number(req.query.limit) || 50, 500);
   const where = [];
-  const params = [CHILD_ID];
+  const params = [cid];
   if (req.query.type) { where.push('l.type = ?'); params.push(req.query.type); }
   return db.all(
     `SELECT l.*, u.name AS operator_name, u.avatar AS operator_avatar, u.role AS operator_role
@@ -663,7 +685,8 @@ app.delete('/api/tasks/:id', wrap(async (req) => {
 
 // ---------- 礼物 CRUD（含实物照片 image_url） ----------
 app.get('/api/gifts', wrap(async (req) => {
-  const bal = await balance();
+  const cid = await resolveChildId(req);
+  const bal = await balance(cid);
   const rows = await db.all(`SELECT * FROM gifts ${req.query.all ? '' : 'WHERE active = 1'} ORDER BY is_top_wish DESC, cost`);
   return rows.map((g) => ({ ...g, affordable: bal >= g.cost && g.stock > 0, progress: Math.min(100, Math.round((bal / g.cost) * 100)) }));
 }));
@@ -1004,8 +1027,9 @@ async function buildPlanResponse(plan) {
   };
 }
 
-app.get('/api/wish-plans/active', wrap(async () => {
-  const plan = await db.get('SELECT * FROM wish_plans WHERE child_id = ? AND active = 1 ORDER BY id DESC LIMIT 1', [CHILD_ID]);
+app.get('/api/wish-plans/active', wrap(async (req) => {
+  const cid = await resolveChildId(req);
+  const plan = await db.get('SELECT * FROM wish_plans WHERE child_id = ? AND active = 1 ORDER BY id DESC LIMIT 1', [cid]);
   return { plan: await buildPlanResponse(plan) };
 }));
 
@@ -1068,11 +1092,12 @@ const SAVINGS_PLANS = {
   14: { rate: 0.20, label: '14 天超级存（+20% 利息）' },
 };
 
-app.get('/api/bank/savings', wrap(async () => {
-  const deposits = await db.all('SELECT * FROM savings_deposits WHERE child_id = ? ORDER BY status ASC, id DESC', [CHILD_ID]);
+app.get('/api/bank/savings', wrap(async (req) => {
+  const cid = await resolveChildId(req);
+  const deposits = await db.all('SELECT * FROM savings_deposits WHERE child_id = ? ORDER BY status ASC, id DESC', [cid]);
   const activePrincipal = deposits.filter((d) => d.status === 'active').reduce((s, d) => s + Number(d.principal), 0);
   const totalEarnedInterest = deposits.filter((d) => d.status === 'matured').reduce((s, d) => s + Number(d.expected_interest), 0);
-  return { balance: await balance(), activePrincipal, totalEarnedInterest, deposits };
+  return { balance: await balance(cid), activePrincipal, totalEarnedInterest, deposits };
 }));
 
 app.post('/api/bank/savings', wrap(async (req, res) => {
