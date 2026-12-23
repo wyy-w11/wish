@@ -177,10 +177,15 @@ export default function App() {
             setVisualStyle(defStyle);
             sessionStorage.setItem(STYLE_KEY, defStyle);
             setActiveTab(getNavItems(u.role, Number(u.senior_mode) === 1)[0].id);
-            setShowIntro(true);
-            toast(isNew ? `注册成功！你的专属 6 位 ID 是 ${u.uid_code}` : `欢迎回到星愿世界，${u.name}！`, 'success');
+            if (isNew) {
+              // 新注册用户：先弹出自由主题选择框，不选则保持默认主题
+              setStyleOpen(true);
+            } else {
+              setShowIntro(true);
+            }
+            toast(isNew ? `注册成功！你的专属 6 位 ID 是 ${u.uid_code}，快选一套喜欢的主题风格吧！` : `欢迎回到星愿世界，${u.name}！`, 'success');
             if (isNew && !u.family_id && u.role !== 'friend') {
-              setFamilyOpen(true);
+              setFamilyOpen(false);
             }
           }}
         />
@@ -417,10 +422,10 @@ function AuthScreen({ onAuthed }: { onAuthed: (u: User, isNew: boolean) => void 
   };
 
   const ROLES: { k: 'child' | 'parent' | 'grandparent' | 'friend'; icon: string; label: string; desc: string }[] = [
-    { k: 'child', icon: '👦', label: '孩子（软萌风）', desc: '成长星球、心愿计划、扭蛋与存钱罐' },
-    { k: 'parent', icon: '👩', label: '父母（清新风）', desc: '快捷打分、亲子协力确认与数据看板' },
-    { k: 'grandparent', icon: '👵', label: '爷爷奶奶（国风关怀）', desc: '自动开启长辈大白话模式 + 语音播报' },
-    { k: 'friend', icon: '👧', label: '小伙伴（潮玩风）', desc: '好友积分榜 PK 与伙伴群聊互动' },
+    { k: 'child', icon: '👦', label: '孩子', desc: '成长星球、心愿仓库砍价、扭蛋与存钱罐' },
+    { k: 'parent', icon: '👩', label: '父母', desc: '快捷打分、亲子协力确认与数据看板' },
+    { k: 'grandparent', icon: '👵', label: '爷爷奶奶', desc: '自动开启长辈关怀模式 + 语音播报' },
+    { k: 'friend', icon: '👧', label: '小伙伴', desc: '好友积分榜 PK 与伙伴群聊互动' },
   ];
 
   return (
@@ -474,7 +479,7 @@ function AuthScreen({ onAuthed }: { onAuthed: (u: User, isNew: boolean) => void 
               <input className="input" type="password" placeholder="请输入密码" value={password} onChange={(e) => setPassword(e.target.value)} />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-bold text-slate-600">选择成员角色（自动匹配专属风格）</label>
+              <label className="mb-1 block text-xs font-bold text-slate-600">选择成员角色（注册后可自由挑选任意主题风格）</label>
               <div className="grid grid-cols-2 gap-2">
                 {ROLES.map((r) => (
                   <button key={r.k} type="button" onClick={() => setRole(r.k)} className={`rounded-2xl border-2 p-2.5 text-left transition ${role === r.k ? 'border-indigo-500 bg-indigo-50' : 'border-slate-200 hover:bg-slate-50'}`}>

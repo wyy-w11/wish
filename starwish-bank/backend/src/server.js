@@ -553,8 +553,10 @@ app.post('/api/chat/rooms/:roomId/messages', wrap(async (req, res) => {
 }));
 
 // ---------- 小明成长概览与流水 ----------
-app.get('/api/child/summary', wrap(async () => {
-  const child = await getUser(CHILD_ID);
+app.get('/api/child/summary', wrap(async (req) => {
+  const viewerId = req.header('x-user-id');
+  const viewer = viewerId ? await getUser(viewerId) : null;
+  const child = (viewer && viewer.role === 'child') ? viewer : await getUser(CHILD_ID);
   const total = await totalEarned();
   const bal = await balance();
   const top = (await db.get('SELECT * FROM gifts WHERE is_top_wish = 1 AND active = 1 ORDER BY id LIMIT 1')) ||

@@ -1,97 +1,191 @@
+import { useEffect, useRef } from 'react';
 import type { VisualStyle } from '../theme';
 
-/** 主题专属流动动态背景层（pointer-events-none，低干扰高氛围） */
+interface Particle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  r: number;
+  a: number;
+  rot: number;
+  vrot: number;
+  hue: string;
+}
+
+/** 全屏 60fps HTML5 Canvas 气派动态特效背景引擎（科幻星网跃迁 / 极光萤火 / 水墨飞枫 / 森林流光 / 软萌泡泡 / 潮玩几何） */
 export default function AnimatedBackdrop({ styleId }: { styleId: VisualStyle }) {
-  if (styleId === 'scifi') {
-    return (
-      <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
-        {[
-          { top: '18%', dur: '11s', delay: '0s', size: 'text-3xl' },
-          { top: '48%', dur: '16s', delay: '4s', size: 'text-2xl' },
-          { top: '76%', dur: '13s', delay: '7s', size: 'text-3xl' },
-        ].map((s, i) => (
-          <div key={i} className={`absolute flex items-center gap-1 opacity-70 ${s.size}`} style={{ top: s.top, left: '-10vw', animation: `shipFly ${s.dur} linear ${s.delay} infinite` }}>
-            <span className="h-0.5 w-20 rounded-full bg-gradient-to-r from-transparent via-cyan-400 to-white" />
-            <span>🚀</span>
-          </div>
-        ))}
-        {[12, 28, 44, 62, 78, 91].map((l, i) => (
-          <div key={i} className="absolute h-1.5 w-1.5 rounded-full bg-cyan-300/70 animate-pulse" style={{ left: `${l}%`, top: `${(i * 17 + 10) % 85}%` }} />
-        ))}
-      </div>
-    );
-  }
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  if (styleId === 'fresh' || styleId === 'guofeng') {
-    const icon = styleId === 'guofeng' ? '🍁' : '🍃';
-    return (
-      <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
-        {[
-          { left: '5%', dur: '14s', delay: '0s', size: 'text-2xl' },
-          { left: '25%', dur: '18s', delay: '3s', size: 'text-3xl' },
-          { left: '48%', dur: '15s', delay: '6s', size: 'text-2xl' },
-          { left: '70%', dur: '20s', delay: '2s', size: 'text-3xl' },
-          { left: '85%', dur: '16s', delay: '8s', size: 'text-2xl' },
-        ].map((lf, i) => (
-          <div key={i} className={`absolute select-none opacity-60 ${lf.size}`} style={{ left: lf.left, top: '-8vh', animation: `leafDrift ${lf.dur} ease-in-out ${lf.delay} infinite` }}>
-            {icon}
-          </div>
-        ))}
-      </div>
-    );
-  }
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
 
-  if (styleId === 'kawaii') {
-    return (
-      <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
-        {[
-          { top: '12%', dur: '28s', delay: '0s', icon: '☁️', size: 'text-6xl opacity-45' },
-          { top: '34%', dur: '34s', delay: '6s', icon: '🎈', size: 'text-4xl opacity-45' },
-          { top: '65%', dur: '25s', delay: '12s', icon: '☁️', size: 'text-5xl opacity-40' },
-          { top: '80%', dur: '30s', delay: '3s', icon: '🌈', size: 'text-5xl opacity-35' },
-        ].map((c, i) => (
-          <div key={i} className={`absolute select-none ${c.size}`} style={{ top: c.top, left: '-15vw', animation: `cloudFloat ${c.dur} linear ${c.delay} infinite` }}>
-            {c.icon}
-          </div>
-        ))}
-      </div>
-    );
-  }
+    let raf = 0;
+    let w = (canvas.width = window.innerWidth);
+    let h = (canvas.height = window.innerHeight);
 
-  if (styleId === 'dream') {
-    return (
-      <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
-        {[10, 22, 35, 48, 60, 74, 86, 93].map((left, i) => (
-          <div
-            key={i}
-            className="absolute h-3 w-3 rounded-full bg-fuchsia-300 shadow-[0_0_16px_#e879f9]"
-            style={{
-              left: `${left}%`,
-              top: `${(i * 19 + 14) % 82}%`,
-              animation: `fireflyGlow ${4 + (i % 4)}s ease-in-out ${i * 0.6}s infinite`,
-            }}
-          />
-        ))}
-      </div>
-    );
-  }
+    const onResize = () => {
+      w = canvas.width = window.innerWidth;
+      h = canvas.height = window.innerHeight;
+    };
+    window.addEventListener('resize', onResize);
 
-  // pop 元气潮玩风
-  return (
-    <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
-      {['⭐', '⚡', '🎵', '💫', '🎨'].map((ic, i) => (
-        <div
-          key={i}
-          className="absolute select-none text-4xl opacity-30"
-          style={{
-            left: `${12 + i * 20}%`,
-            top: `${15 + (i % 3) * 26}%`,
-            animation: `fireflyGlow ${5 + i}s ease-in-out ${i * 0.7}s infinite`,
-          }}
-        >
-          {ic}
-        </div>
-      ))}
-    </div>
-  );
+    const palettes: Record<VisualStyle, string[]> = {
+      scifi: ['#38bdf8', '#22d3ee', '#818cf8', '#c084fc'],
+      dream: ['#e879f9', '#c084fc', '#f472b6', '#fbbf24'],
+      guofeng: ['#b91c1c', '#d97706', '#92400e', '#ea580c'],
+      fresh: ['#10b981', '#34d399', '#38bdf8', '#84cc16'],
+      kawaii: ['#f472b6', '#38bdf8', '#fbbf24', '#c084fc'],
+      pop: ['#8b5cf6', '#f97316', '#ec4899', '#06b6d4'],
+    };
+    const cols = palettes[styleId];
+    const count = styleId === 'scifi' ? 78 : styleId === 'dream' ? 68 : 48;
+
+    const particles: Particle[] = Array.from({ length: count }, (_, i) => ({
+      x: Math.random() * w,
+      y: Math.random() * h,
+      vx: styleId === 'guofeng' || styleId === 'fresh' ? 0.5 + Math.random() * 0.9 : (Math.random() - 0.5) * 1.1,
+      vy: styleId === 'kawaii' ? -(0.35 + Math.random() * 0.7) : styleId === 'guofeng' || styleId === 'fresh' ? 0.45 + Math.random() * 0.85 : (Math.random() - 0.5) * 1.1,
+      r: styleId === 'kawaii' ? 6 + Math.random() * 14 : styleId === 'guofeng' || styleId === 'fresh' ? 6 + Math.random() * 7 : 1.8 + Math.random() * 3.2,
+      a: 0.25 + Math.random() * 0.55,
+      rot: Math.random() * Math.PI * 2,
+      vrot: (Math.random() - 0.5) * 0.04,
+      hue: cols[i % cols.length],
+    }));
+
+    // 科幻/梦幻流星数组
+    const meteors = Array.from({ length: 4 }, () => ({
+      x: Math.random() * w,
+      y: Math.random() * h * 0.6,
+      len: 110 + Math.random() * 120,
+      speed: 7 + Math.random() * 6,
+      alpha: 0.5 + Math.random() * 0.4,
+    }));
+
+    let tick = 0;
+
+    const draw = () => {
+      tick += 0.012;
+      ctx.clearRect(0, 0, w, h);
+
+      // 1. 全屏呼吸极光光幕（科幻 / 梦幻 / 潮玩）
+      if (styleId === 'scifi' || styleId === 'dream' || styleId === 'pop') {
+        const g1 = ctx.createRadialGradient(
+          w * (0.25 + Math.sin(tick) * 0.12), h * (0.25 + Math.cos(tick * 0.8) * 0.1), 20,
+          w * 0.3, h * 0.3, w * 0.55
+        );
+        g1.addColorStop(0, styleId === 'scifi' ? 'rgba(14,165,233,0.18)' : styleId === 'dream' ? 'rgba(217,70,239,0.20)' : 'rgba(139,92,246,0.12)');
+        g1.addColorStop(1, 'transparent');
+        ctx.fillStyle = g1;
+        ctx.fillRect(0, 0, w, h);
+
+        const g2 = ctx.createRadialGradient(
+          w * (0.78 + Math.cos(tick * 0.9) * 0.1), h * (0.72 + Math.sin(tick * 0.7) * 0.1), 20,
+          w * 0.75, h * 0.75, w * 0.5
+        );
+        g2.addColorStop(0, styleId === 'scifi' ? 'rgba(124,58,237,0.20)' : styleId === 'dream' ? 'rgba(56,189,248,0.16)' : 'rgba(249,115,22,0.12)');
+        g2.addColorStop(1, 'transparent');
+        ctx.fillStyle = g2;
+        ctx.fillRect(0, 0, w, h);
+      }
+
+      // 2. 科幻 / 潮玩：全屏星际粒子连线网络（Cyber Constellation Mesh）
+      if (styleId === 'scifi' || styleId === 'pop') {
+        const maxDist = styleId === 'scifi' ? 145 : 120;
+        for (let i = 0; i < particles.length; i++) {
+          for (let j = i + 1; j < particles.length; j++) {
+            const dx = particles[i].x - particles[j].x;
+            const dy = particles[i].y - particles[j].y;
+            const d = Math.hypot(dx, dy);
+            if (d < maxDist) {
+              ctx.beginPath();
+              ctx.strokeStyle = styleId === 'scifi'
+                ? `rgba(56, 189, 248, ${(1 - d / maxDist) * 0.28})`
+                : `rgba(139, 92, 246, ${(1 - d / maxDist) * 0.16})`;
+              ctx.lineWidth = 1;
+              ctx.moveTo(particles[i].x, particles[i].y);
+              ctx.lineTo(particles[j].x, particles[j].y);
+              ctx.stroke();
+            }
+          }
+        }
+      }
+
+      // 3. 科幻 / 梦幻：高速流光流星划过全屏
+      if (styleId === 'scifi' || styleId === 'dream') {
+        for (const m of meteors) {
+          m.x += m.speed;
+          m.y += m.speed * 0.38;
+          if (m.x - m.len > w || m.y - m.len > h) {
+            m.x = -Math.random() * 300;
+            m.y = Math.random() * h * 0.65;
+          }
+          const grad = ctx.createLinearGradient(m.x, m.y, m.x - m.len, m.y - m.len * 0.38);
+          grad.addColorStop(0, styleId === 'scifi' ? 'rgba(186,230,253,0.95)' : 'rgba(245,208,254,0.95)');
+          grad.addColorStop(1, 'transparent');
+          ctx.strokeStyle = grad;
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.moveTo(m.x, m.y);
+          ctx.lineTo(m.x - m.len, m.y - m.len * 0.38);
+          ctx.stroke();
+        }
+      }
+
+      // 4. 更新并绘制每个主题专属粒子
+      for (const p of particles) {
+        p.x += p.vx;
+        p.y += p.vy;
+        p.rot += p.vrot;
+        if (p.x > w + 30) p.x = -25;
+        if (p.x < -30) p.x = w + 25;
+        if (p.y > h + 30) p.y = -25;
+        if (p.y < -30) p.y = h + 25;
+
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.globalAlpha = p.a;
+
+        if (styleId === 'guofeng' || styleId === 'fresh') {
+          // 矢量风吹飘落树叶 / 红枫花瓣
+          ctx.fillStyle = p.hue;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, p.r * 1.4, p.r * 0.62, 0, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (styleId === 'kawaii') {
+          // 柔和糖果玻璃泡泡
+          ctx.strokeStyle = p.hue;
+          ctx.lineWidth = 1.6;
+          ctx.fillStyle = p.hue + '28';
+          ctx.beginPath();
+          ctx.arc(0, 0, p.r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        } else {
+          // 发光科技星点 / 魔法萤火虫
+          ctx.shadowBlur = styleId === 'scifi' || styleId === 'dream' ? 14 : 6;
+          ctx.shadowColor = p.hue;
+          ctx.fillStyle = p.hue;
+          ctx.beginPath();
+          ctx.arc(0, 0, p.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      raf = requestAnimationFrame(draw);
+    };
+
+    raf = requestAnimationFrame(draw);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('resize', onResize);
+    };
+  }, [styleId]);
+
+  return <canvas ref={canvasRef} className="pointer-events-none fixed inset-0 z-0 h-full w-full" />;
 }

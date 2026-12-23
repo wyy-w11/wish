@@ -25,7 +25,7 @@ const FUNNY_PHOTO_CAPTIONS: Record<string, string> = {
 };
 
 export default function ChildView({ activeTab = 'overview', onNavigate }: { activeTab?: string; onNavigate?: (tab: string) => void }) {
-  const { toast, refresh } = useApp();
+  const { user, toast, refresh } = useApp();
   const summary = useApi<Summary>('/child/summary');
   const gifts = useApi<Gift[]>('/gifts');
   const logs = useApi<PointLog[]>('/logs?limit=15');
@@ -82,9 +82,9 @@ export default function ChildView({ activeTab = 'overview', onNavigate }: { acti
             <div className="pointer-events-none absolute -right-10 -top-10 h-56 w-56 rounded-full bg-white/20 blur-2xl" />
             <div className="relative flex flex-col gap-5 lg:flex-row lg:items-center">
               <div className="flex items-center gap-4">
-                <div className="animate-floaty flex h-20 w-20 items-center justify-center rounded-full border-4 border-white/70 bg-white/30 text-5xl shadow-lg">{s.child.avatar}</div>
+                <div className="animate-floaty flex h-20 w-20 items-center justify-center rounded-full border-4 border-white/70 bg-white/30 text-5xl shadow-lg">{user.avatar || s.child.avatar}</div>
                 <div>
-                  <div className="brand-title text-3xl font-extrabold">Hi，{s.child.name}！</div>
+                  <div className="brand-title text-3xl font-extrabold">Hi，{user.name || s.child.name}！</div>
                   <div className="mt-1 inline-flex items-center gap-1 rounded-full bg-white/25 px-3 py-1 text-xs font-semibold">
                     {s.level.icon} Lv.{s.level.level} {s.level.title}
                   </div>
