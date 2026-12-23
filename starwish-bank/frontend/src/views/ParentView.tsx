@@ -9,7 +9,7 @@ import { StarBankPanel, GachaAndCoopPanel } from '../components/StarBankAndPlay'
 
 const PRAISE = ['太棒了！👍', '进步很大！', '认真负责 💯', '坚持就是胜利', '妈妈为你骄傲 ❤️', '自觉性真强', '继续保持哦', '超出预期 🌟'];
 
-export default function ParentView() {
+export default function ParentView({ activeTab = 'score' }: { activeTab?: string }) {
   const { user, toast, refresh } = useApp();
   const tasks = useApi<Task[]>('/tasks');
   const summary = useApi<Summary>('/child/summary');
@@ -78,6 +78,7 @@ export default function ParentView() {
         ))}
       </div>
 
+      {activeTab === 'score' && (
       <div className="grid gap-6 xl:grid-cols-5">
         {/* 打分工作台 */}
         <Card className="xl:col-span-3">
@@ -169,12 +170,13 @@ export default function ParentView() {
           </ul>
         </Card>
       </div>
+      )}
 
-      {/* v2 创新闭环：父母确认亲子协力双倍加分、核销扭蛋奖品与全家心愿众筹 */}
-      <GachaAndCoopPanel roleMode="parent" />
-      <StarBankPanel mode="supporter" />
+      {activeTab === 'review' && <GachaAndCoopPanel roleMode="parent" />}
+      {activeTab === 'bank' && <StarBankPanel mode="supporter" />}
 
       {/* 数据看板 */}
+      {activeTab === 'stats' && (
       <div className="grid gap-6 xl:grid-cols-3">
         <Card className="xl:col-span-2">
           <SectionTitle icon={<LineIcon className="text-emerald-500" />} title="近 14 天积分趋势" />
@@ -229,6 +231,7 @@ export default function ParentView() {
           </div>
         </Card>
       </div>
+      )}
     </div>
   );
 }

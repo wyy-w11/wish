@@ -1312,6 +1312,38 @@ app.post('/api/coop/:id/reset', wrap(async (req) => {
   return db.get('SELECT * FROM coop_tasks WHERE id = ?', [task.id]);
 }));
 
+app.post('/api/grandparent/quick-adjust', wrap(async (req, res) => {
+  const u = await actor(req, 'grandparent', 'parent', 'admin');
+  const b = req.body || {};
+  const delta = Number(b.delta);
+  if (!Number.isInteger(delta) || delta === 0 || delta < -10 || delta > 10) {
+    throw new HttpError(400, '快捷调分范围应在 -10 到 +10 之间（且不能为 0）');
+  }
+  const item = str(b.item, '项目名称', 40);
+  if (delta > 0 && u.role === 'grandparent') {
+    const q = await grandparentQuota();
+    if (delta > q.remaining) {
+      throw new HttpError(400, `今日宠爱加分额度不足：每日上限 ${q.limit} 分，今天已加 ${q.used} 分，仅剩 ${q.remaining} 分`);
+    }
+  }
+  const bal = await balance();
+  if (delta < 0 && bal + delta < 0) {
+    throw new HttpError(400, `小明当前只有 ${bal} 分，不能扣成负数哦`);
+  }
+  await db.transaction(async () => {
+    const t = db.now();
+    await db.run(
+      `INSERT INTO point_logs (child_id, delta, type, category, description, comment, operator_id, created_at)
+       VALUES (?,?,?,?,?,?,?,?)`,
+      [CHILD_ID, delta, delta > 0 ? 'bonus' : 'adjust', delta > 0 ? '宠爱加分' : '长辈提醒', `${u.name}：${item}`, delta > 0 ? '长辈大字模式快捷夸奖' : '长辈温馨提醒', u.id, t]
+    );
+    await audit(u, `${u.name}${delta > 0 ? '加' : '扣'} ${Math.abs(delta)} 分：${item}`, delta > 0 ? 'bonus' : 'points');
+    await pushDirectEvent(u.id, CHILD_ID, delta > 0 ? 'bonus' : 'system', `${u.name}（${item}）：${delta > 0 ? '+' : ''}${delta} 分`, { points: delta });
+  });
+  res.status(201);
+  return { ok: true, balance: await balance(), quota: await grandparentQuota() };
+}));
+
 app.use('/api', (req, res) => res.status(404).json({ error: '接口不存在' }));
 
 // ---------- 生产环境静态托管前端打包产物（frontend/dist） ----------

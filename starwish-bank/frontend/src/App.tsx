@@ -1,17 +1,65 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Home, KeyRound, LogIn, LogOut, MessageCircle, Shield, Sparkles, UserPlus, Glasses } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Home, KeyRound, LogIn, LogOut, MessageCircle, Shield, UserPlus, Glasses,
+  Palette, Search, Sparkles, Menu, X, Compass, ShoppingBag, PiggyBank, Dices, BookOpen,
+  ClipboardCheck, CheckSquare, BarChart3, Heart, Users, Settings
+} from 'lucide-react';
 import { api, setApiUser } from './api';
 import type { Role, User } from './types';
-import { THEMES } from './theme';
-import { AppCtx, ToastHost, type Toast } from './components/common';
+import { ROLE_DEFAULT_STYLE, THEMES, VISUAL_STYLES, type VisualStyle } from './theme';
+import { AppCtx, Modal, ToastHost, type Toast } from './components/common';
 import { ChatModal, FamilyModal, FriendRequestModal } from './components/SocialModals';
+import PortalIntro from './components/PortalIntro';
 import ChildView from './views/ChildView';
 import ParentView from './views/ParentView';
 import GrandparentView from './views/GrandparentView';
 import FriendView from './views/FriendView';
 import AdminView from './views/AdminView';
 
-const STORAGE_KEY = 'starwish.userId';
+const SESSION_KEY = 'starwish.session.uid';
+const STYLE_KEY = 'starwish.visualStyle';
+
+interface NavItem {
+  id: string;
+  label: string;
+  desc: string;
+  keywords: string;
+  icon: React.ReactNode;
+}
+
+function getNavItems(role: Role, isSenior: boolean): NavItem[] {
+  if (role === 'grandparent' || isSenior) {
+    return [
+      { id: 'overview', label: '乖孙近况与加减分', desc: '看分数 · 快捷加减分 · 帮圆梦', keywords: '近况 加分 减分 助力 语音 老年', icon: <Heart className="h-5 w-5" /> },
+      { id: 'posts', label: '听动态与夸夸', desc: '语音读动态 · 点赞留言', keywords: '动态 点赞 评论 语音 夸奖', icon: <BookOpen className="h-5 w-5" /> },
+    ];
+  }
+  if (role === 'child') {
+    return [
+      { id: 'overview', label: '成长总览', desc: '成长星球 · 小星兽 · 心愿计划', keywords: '首页 总览 星球 宠物 计划 目标 进度', icon: <Compass className="h-5 w-5" /> },
+      { id: 'shop', label: '心愿兑换屋', desc: '实物照片商城 · 兑换与定计划', keywords: '商城 礼物 兑换 乐高 游乐园 肯德基 家务 游戏', icon: <ShoppingBag className="h-5 w-5" /> },
+      { id: 'bank', label: '星愿银行', desc: '存钱罐生息 · 全家心愿众筹', keywords: '银行 存钱罐 利息 定期 众筹 助力 财商', icon: <PiggyBank className="h-5 w-5" /> },
+      { id: 'play', label: '扭蛋与协力', desc: '幸运扭蛋盲盒 · 亲子双人挑战', keywords: '扭蛋 盲盒 抽奖 亲子 协力 双倍', icon: <Dices className="h-5 w-5" /> },
+      { id: 'feed', label: '动态与账本', desc: '发动态 · 8 枚勋章 · 积分明细', keywords: '动态 勋章 账单 明细 记录 朋友圈', icon: <BookOpen className="h-5 w-5" /> },
+    ];
+  }
+  if (role === 'parent') {
+    return [
+      { id: 'score', label: '快捷打分台', desc: '星级打分 · 夸夸评价入账', keywords: '打分 任务 加分 评价 作业 家务', icon: <ClipboardCheck className="h-5 w-5" /> },
+      { id: 'review', label: '审核与协力', desc: '发奖核销 · 亲子双倍确认', keywords: '审核 兑换 发奖 扭蛋 核销 亲子 协力', icon: <CheckSquare className="h-5 w-5" /> },
+      { id: 'bank', label: '全家心愿众筹', desc: '给孩子头号心愿投星助力', keywords: '众筹 助力 银行 存钱罐', icon: <PiggyBank className="h-5 w-5" /> },
+      { id: 'stats', label: '成长数据看板', desc: '14 天积分趋势与分类占比', keywords: '图表 趋势 数据 看板 统计 占比', icon: <BarChart3 className="h-5 w-5" /> },
+    ];
+  }
+  if (role === 'friend') {
+    return [
+      { id: 'main', label: '伙伴排行榜与 PK', desc: '好友积分榜 · 五维比拼 · 围观', keywords: '好友 排行 PK 榜 动态', icon: <Users className="h-5 w-5" /> },
+    ];
+  }
+  return [
+    { id: 'main', label: '系统治理后台', desc: 'KPI · 任务/礼物维护 · 审计日志', keywords: '管理 任务 礼物 规则 审计 KPI', icon: <Settings className="h-5 w-5" /> },
+  ];
+}
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -21,8 +69,14 @@ export default function App() {
   const [familyOpen, setFamilyOpen] = useState(false);
   const [friendOpen, setFriendOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
+  const [styleOpen, setStyleOpen] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [adminMode, setAdminMode] = useState(false);
   const [pendingFriends, setPendingFriends] = useState(0);
+  const [activeTab, setActiveTab] = useState('overview');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [visualStyle, setVisualStyle] = useState<VisualStyle>('kawaii');
+  const [showIntro, setShowIntro] = useState(false);
 
   const toast = useCallback((text: string, kind: Toast['kind'] = 'info') => {
     const id = Date.now() + Math.random();
@@ -37,15 +91,18 @@ export default function App() {
     setUser(res.user);
     setPendingFriends(res.pendingFriends || 0);
     setAdminMode(res.user.role === 'admin');
-    localStorage.setItem(STORAGE_KEY, String(res.user.id));
+    const savedStyle = sessionStorage.getItem(STYLE_KEY) as VisualStyle | null;
+    setVisualStyle(savedStyle && VISUAL_STYLES[savedStyle] ? savedStyle : ROLE_DEFAULT_STYLE[res.user.role]);
     setRefreshKey((k) => k + 1);
   }, []);
 
+  // 安全策略：清除历史 localStorage 自动登录，仅在当前浏览器标签页刷新时保持 sessionStorage，新打开网址必须重新登录！
   useEffect(() => {
-    const saved = Number(localStorage.getItem(STORAGE_KEY));
+    localStorage.removeItem('starwish.userId');
+    const saved = Number(sessionStorage.getItem(SESSION_KEY));
     if (saved) {
       loadSession(saved).catch(() => {
-        localStorage.removeItem(STORAGE_KEY);
+        sessionStorage.removeItem(SESSION_KEY);
         setApiUser(null);
       }).finally(() => setBooting(false));
     } else {
@@ -53,12 +110,26 @@ export default function App() {
     }
   }, [loadSession]);
 
+  const isSenior = Number(user?.senior_mode) === 1;
+  const isFamilyAdmin = Boolean(user && (user.role === 'admin' || Number(user.is_family_admin) === 1));
+  const effectiveRole: Role = user ? (adminMode && isFamilyAdmin ? 'admin' : user.role) : 'child';
+  const navItems = useMemo(() => getNavItems(effectiveRole, isSenior), [effectiveRole, isSenior]);
+
+  useEffect(() => {
+    if (navItems.length && !navItems.some((n) => n.id === activeTab)) {
+      setActiveTab(navItems[0].id);
+    }
+  }, [navItems, activeTab]);
+
   const logout = () => {
-    localStorage.removeItem(STORAGE_KEY);
+    sessionStorage.removeItem(SESSION_KEY);
+    sessionStorage.removeItem(STYLE_KEY);
+    localStorage.removeItem('starwish.userId');
     setApiUser(null);
     setUser(null);
     setAdminMode(false);
-    toast('已退出当前账号', 'info');
+    setSearchQuery('');
+    toast('已安全退出登录', 'info');
   };
 
   const toggleSeniorMode = async () => {
@@ -67,17 +138,30 @@ export default function App() {
       const next = Number(user.senior_mode) !== 1;
       const updated = await api.put<User>('/users/me/senior-mode', { enabled: next });
       setUser(updated);
-      toast(next ? '已开启老年模式（大字号高对比）' : '已关闭老年模式', 'success');
+      if (next) {
+        setVisualStyle('guofeng');
+        sessionStorage.setItem(STYLE_KEY, 'guofeng');
+      }
+      toast(next ? '已开启长辈关怀模式（大白话极简 + 语音播报）' : '已关闭长辈关怀模式', 'success');
     } catch (e) {
       toast((e as Error).message, 'error');
     }
   };
 
+  const changeStyle = (st: VisualStyle, replay = false) => {
+    setVisualStyle(st);
+    sessionStorage.setItem(STYLE_KEY, st);
+    toast(`已切换至「${VISUAL_STYLES[st].name}」`, 'success');
+    if (replay) {
+      setStyleOpen(false);
+      setShowIntro(true);
+    }
+  };
+
   if (booting) {
-    return <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-sky-100 to-amber-100 text-xl font-bold text-sky-600 animate-pulse">⭐ 星愿积分屋加载中…</div>;
+    return <div className="flex min-h-screen items-center justify-center bg-slate-950 text-xl font-bold text-cyan-300 animate-pulse">⭐ 正在连接星愿世界…</div>;
   }
 
-  // 未登录：仅展示干净的登录/注册认证页，绝不暴露其他成员账号列表
   if (!user) {
     return (
       <>
@@ -86,8 +170,13 @@ export default function App() {
             setApiUser(u.id);
             setUser(u);
             setAdminMode(u.role === 'admin');
-            localStorage.setItem(STORAGE_KEY, String(u.id));
-            toast(isNew ? `注册成功！你的专属 6 位 ID 是 ${u.uid_code}` : `欢迎回来，${u.name}！`, 'success');
+            sessionStorage.setItem(SESSION_KEY, String(u.id));
+            const defStyle = ROLE_DEFAULT_STYLE[u.role];
+            setVisualStyle(defStyle);
+            sessionStorage.setItem(STYLE_KEY, defStyle);
+            setActiveTab(getNavItems(u.role, Number(u.senior_mode) === 1)[0].id);
+            setShowIntro(true);
+            toast(isNew ? `注册成功！你的专属 6 位 ID 是 ${u.uid_code}` : `欢迎回到星愿世界，${u.name}！`, 'success');
             if (isNew && !u.family_id && u.role !== 'friend') {
               setFamilyOpen(true);
             }
@@ -98,76 +187,196 @@ export default function App() {
     );
   }
 
-  const isSenior = Number(user.senior_mode) === 1;
-  const isFamilyAdmin = user.role === 'admin' || Number(user.is_family_admin) === 1;
-  const effectiveRole: Role = adminMode && isFamilyAdmin ? 'admin' : user.role;
-  const theme = THEMES[effectiveRole];
+  const roleTheme = THEMES[effectiveRole];
+  const styleCfg = VISUAL_STYLES[visualStyle];
+  const q = searchQuery.trim().toLowerCase();
+  const quickHits = q
+    ? [
+        ...navItems
+          .filter((n) => (n.label + n.desc + n.keywords).toLowerCase().includes(q))
+          .map((n) => ({ label: n.label, sub: n.desc, act: () => { setActiveTab(n.id); setSearchQuery(''); setMobileNavOpen(false); } })),
+        ...('切换主题皮肤风格字体国风科幻软萌清新'.includes(q) ? [{ label: '🎨 切换主题风格与字体', sub: '国风 / 科幻 / 软萌 / 清新 / 潮玩', act: () => { setStyleOpen(true); setSearchQuery(''); } }] : []),
+        ...('家庭绑定邀请码成员'.includes(q) ? [{ label: '🏡 家庭成员与邀请码', sub: '创建或加入家庭', act: () => { setFamilyOpen(true); setSearchQuery(''); } }] : []),
+        ...('私聊群聊消息聊天'.includes(q) ? [{ label: '💬 私聊与家庭群聊', sub: '打开实时聊天窗口', act: () => { setChatOpen(true); setSearchQuery(''); } }] : []),
+      ]
+    : [];
+
+  const sidebarContent = (
+    <div className="flex h-full flex-col gap-4 p-4">
+      {/* 搜索框 */}
+      <div className="relative">
+        <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+        <input
+          className="input pl-9 text-sm"
+          placeholder="搜功能：兑换、扭蛋、存钱..."
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+        />
+        {quickHits.length > 0 && (
+          <div className="absolute left-0 right-0 top-11 z-50 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl text-slate-800">
+            {quickHits.map((h) => (
+              <button key={h.label} onClick={h.act} className="w-full rounded-xl px-3 py-2 text-left hover:bg-sky-50">
+                <div className="text-sm font-bold">{h.label}</div>
+                <div className="text-[11px] text-slate-400">{h.sub}</div>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* 分层导航菜单 */}
+      <nav className="flex-1 space-y-1.5 overflow-y-auto">
+        <div className="px-2 text-[11px] font-bold uppercase tracking-wider opacity-60">功能导航</div>
+        {navItems.map((item) => {
+          const active = activeTab === item.id;
+          return (
+            <button
+              key={item.id}
+              onClick={() => { setActiveTab(item.id); setMobileNavOpen(false); }}
+              className={`flex w-full items-center gap-3 rounded-2xl px-3.5 py-3 text-left transition ${active ? styleCfg.sidebarActive : 'hover:bg-black/5'}`}
+            >
+              <span className="shrink-0">{item.icon}</span>
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-sm font-extrabold">{item.label}</div>
+                <div className={`truncate text-[11px] ${active ? 'opacity-90' : 'opacity-65'}`}>{item.desc}</div>
+              </div>
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* 底部快捷工具区 */}
+      <div className="space-y-2 border-t border-black/10 pt-3">
+        <button onClick={() => setStyleOpen(true)} className="flex w-full items-center justify-between rounded-2xl bg-black/5 px-3.5 py-2.5 text-xs font-bold hover:bg-black/10">
+          <span className="flex items-center gap-2"><Palette className="h-4 w-4" />主题风格</span>
+          <span>{styleCfg.badge}</span>
+        </button>
+        <button onClick={toggleSeniorMode} className={`flex w-full items-center justify-between rounded-2xl px-3.5 py-2.5 text-xs font-bold ${isSenior ? 'bg-orange-500 text-white' : 'bg-black/5 hover:bg-black/10'}`}>
+          <span className="flex items-center gap-2"><Glasses className="h-4 w-4" />长辈关怀模式</span>
+          <span>{isSenior ? '已开启' : '关闭'}</span>
+        </button>
+      </div>
+    </div>
+  );
 
   return (
     <AppCtx.Provider value={{ user, refreshKey, refresh, toast }}>
-      <div className={`min-h-screen transition-colors duration-500 ${theme.page} ${isSenior ? 'senior-mode' : ''}`}>
-        <header className={`sticky top-0 z-40 ${theme.header} text-white shadow-lg transition-all duration-500`}>
-          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3">
-            <div className="flex items-center gap-2">
-              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-white/25 text-2xl shadow-inner">⭐</div>
+      {showIntro && <PortalIntro styleId={visualStyle} userName={user.name} onDone={() => setShowIntro(false)} />}
+
+      <div className={`min-h-screen transition-all duration-500 ${styleCfg.cssClass} ${isSenior ? 'senior-mode' : ''}`}>
+        {/* 顶部栏 */}
+        <header className={`sticky top-0 z-40 ${styleCfg.header} text-white shadow-lg transition-all duration-500`}>
+          <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-3 px-4 py-3">
+            <div className="flex items-center gap-2.5">
+              <button onClick={() => setMobileNavOpen(!mobileNavOpen)} className="rounded-xl bg-white/20 p-2 lg:hidden">
+                {mobileNavOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+              </button>
+              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-white/25 text-2xl shadow-inner">{styleCfg.introIcon}</div>
               <div>
-                <div className="text-lg font-extrabold leading-tight">星愿积分屋</div>
-                <div className="text-[11px] tracking-wider opacity-85">ID: {user.uid_code} · {user.relation || theme.label}</div>
+                <div className="brand-title text-xl font-extrabold leading-tight">星愿积分屋</div>
+                <div className="text-[11px] tracking-wider opacity-90">ID: {user.uid_code} · {user.relation || roleTheme.label} · {styleCfg.name}</div>
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <button onClick={toggleSeniorMode} className={`btn px-3 text-sm ${isSenior ? 'bg-amber-300 text-slate-900 font-extrabold' : 'bg-white/20 text-white hover:bg-white/30'}`}>
-                <Glasses className="h-4 w-4" />{isSenior ? '老年模式：开' : '老年模式'}
+              <button onClick={() => setStyleOpen(true)} className="btn bg-white/20 px-3 text-xs sm:text-sm text-white hover:bg-white/30">
+                <Palette className="h-4 w-4" />换风格
               </button>
-              <button onClick={() => setFamilyOpen(true)} className="btn bg-white/20 px-3 text-sm text-white hover:bg-white/30">
-                <Home className="h-4 w-4" />家庭{user.family_id ? '' : '(未绑定)'}
+              <button onClick={() => setFamilyOpen(true)} className="btn bg-white/20 px-3 text-xs sm:text-sm text-white hover:bg-white/30">
+                <Home className="h-4 w-4" />家庭{user.family_id ? '' : '(未绑)'}
               </button>
-              {(user.role === 'child' || user.role === 'friend') && (
-                <button onClick={() => setFriendOpen(true)} className="btn relative bg-white/20 px-3 text-sm text-white hover:bg-white/30">
+              {(user.role === 'child' || user.role === 'friend') && !isSenior && (
+                <button onClick={() => setFriendOpen(true)} className="btn relative bg-white/20 px-3 text-xs sm:text-sm text-white hover:bg-white/30">
                   <UserPlus className="h-4 w-4" />加好友
                   {pendingFriends > 0 && <span className="ml-1 rounded-full bg-rose-500 px-1.5 text-[10px] font-bold">{pendingFriends}</span>}
                 </button>
               )}
-              <button onClick={() => setChatOpen(true)} className="btn bg-white/20 px-3 text-sm text-white hover:bg-white/30">
+              <button onClick={() => setChatOpen(true)} className="btn bg-white/20 px-3 text-xs sm:text-sm text-white hover:bg-white/30">
                 <MessageCircle className="h-4 w-4" />私聊/群聊
               </button>
               {isFamilyAdmin && user.role !== 'admin' && (
-                <button onClick={() => setAdminMode(!adminMode)} className={`btn px-3 text-sm ${adminMode ? 'bg-amber-300 text-slate-900' : 'bg-white/20 text-white hover:bg-white/30'}`}>
+                <button onClick={() => setAdminMode(!adminMode)} className={`btn px-3 text-xs sm:text-sm ${adminMode ? 'bg-amber-300 text-slate-900' : 'bg-white/20 text-white hover:bg-white/30'}`}>
                   <Shield className="h-4 w-4" />{adminMode ? '返回视角' : '管理后台'}
                 </button>
               )}
-              <div className="flex items-center gap-1.5 rounded-2xl bg-white/20 px-3 py-1.5">
-                <span className="text-xl">{user.avatar}</span>
+              <div className="hidden items-center gap-1.5 rounded-2xl bg-white/20 px-3 py-1.5 sm:flex">
+                <span className="text-lg">{user.avatar}</span>
                 <span className="text-sm font-bold">{user.name}</span>
               </div>
-              <button onClick={logout} className="btn bg-white/90 px-3 text-sm text-slate-800 hover:bg-white">
+              <button onClick={logout} className="btn bg-white/95 px-3 text-xs sm:text-sm text-slate-800 hover:bg-white">
                 <LogOut className="h-4 w-4" />退出
               </button>
             </div>
           </div>
         </header>
 
-        <main className="mx-auto max-w-7xl px-4 py-6">
-          {!user.family_id && user.role !== 'friend' && (
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-              <span>🏡 你已完成注册（专属 6 位 ID：<b>{user.uid_code}</b>），请先创建家庭或输入邀请码绑定家庭关系！</span>
-              <button onClick={() => setFamilyOpen(true)} className="rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-600">立即创建 / 加入家庭</button>
+        {/* 主体：左侧分层导航栏 + 右侧分页工作区 */}
+        <div className="mx-auto flex max-w-[1440px]">
+          <aside className={`sticky top-[64px] hidden h-[calc(100vh-64px)] w-64 shrink-0 border-r backdrop-blur-md lg:block ${styleCfg.sidebar}`}>
+            {sidebarContent}
+          </aside>
+
+          {/* 移动端抽屉 */}
+          {mobileNavOpen && (
+            <div className="fixed inset-0 z-50 flex lg:hidden">
+              <div className={`h-full w-72 border-r shadow-2xl backdrop-blur-xl ${styleCfg.sidebar}`}>
+                {sidebarContent}
+              </div>
+              <div className="flex-1 bg-black/40" onClick={() => setMobileNavOpen(false)} />
             </div>
           )}
-          <div className="mb-5 flex flex-wrap items-center gap-2">
-            <span className={`text-2xl font-extrabold ${theme.accentText}`}>{theme.emoji} {theme.label}</span>
-            <span className="rounded-full bg-white/70 px-3 py-1 text-sm text-slate-600 shadow-sm">{theme.subtitle}</span>
-            {isSenior && <span className="rounded-full bg-orange-600 px-3 py-1 text-xs font-bold text-white">👴 老年大字模式已开启</span>}
+
+          <main className="min-w-0 flex-1 px-4 py-6 lg:px-8">
+            {!user.family_id && user.role !== 'friend' && (
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                <span>🏡 你已完成注册（专属 6 位 ID：<b>{user.uid_code}</b>），请先创建家庭或输入邀请码绑定家庭关系！</span>
+                <button onClick={() => setFamilyOpen(true)} className="rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-600">立即创建 / 加入家庭</button>
+              </div>
+            )}
+
+            <div key={`${effectiveRole}-${activeTab}-${isSenior}`} className="animate-pop">
+              {isSenior || effectiveRole === 'grandparent' ? (
+                <GrandparentView activeTab={activeTab} />
+              ) : effectiveRole === 'child' ? (
+                <ChildView activeTab={activeTab} onNavigate={setActiveTab} />
+              ) : effectiveRole === 'parent' ? (
+                <ParentView activeTab={activeTab} />
+              ) : effectiveRole === 'friend' ? (
+                <FriendView />
+              ) : (
+                <AdminView />
+              )}
+            </div>
+          </main>
+        </div>
+
+        {/* 主题风格切换设置弹窗 */}
+        <Modal open={styleOpen} onClose={() => setStyleOpen(false)} title="🎨 选择你的专属世界风格与字体" wide>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {(Object.keys(VISUAL_STYLES) as VisualStyle[]).map((k) => {
+              const st = VISUAL_STYLES[k];
+              const active = visualStyle === k;
+              return (
+                <div key={k} className={`rounded-3xl border-2 p-4 transition ${active ? 'border-sky-500 bg-sky-50/70 shadow-md' : 'border-slate-200 bg-white'}`}>
+                  <div className={`h-14 rounded-2xl ${st.header} flex items-center justify-between px-3 text-white shadow-inner`}>
+                    <span className="text-2xl">{st.introIcon}</span>
+                    <span className="rounded-full bg-white/25 px-2.5 py-0.5 text-xs font-bold">{st.badge}</span>
+                  </div>
+                  <div className="mt-3 text-base font-extrabold text-slate-800">{st.name}</div>
+                  <div className="mt-1 text-xs text-slate-500">{st.desc}</div>
+                  <div className="mt-3 flex gap-2">
+                    <button onClick={() => changeStyle(k, false)} className={`btn flex-1 text-xs ${active ? 'bg-sky-500 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>
+                      {active ? '✅ 当前使用' : '应用风格'}
+                    </button>
+                    <button onClick={() => changeStyle(k, true)} title="预览主题入场动画" className="btn bg-amber-100 px-2.5 text-xs text-amber-800 hover:bg-amber-200">
+                      <Sparkles className="h-3.5 w-3.5" />入场
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
           </div>
-          <div key={effectiveRole} className="animate-pop">
-            {effectiveRole === 'child' && <ChildView />}
-            {effectiveRole === 'parent' && <ParentView />}
-            {effectiveRole === 'grandparent' && <GrandparentView />}
-            {effectiveRole === 'friend' && <FriendView />}
-            {effectiveRole === 'admin' && <AdminView />}
-          </div>
-        </main>
+        </Modal>
 
         <FamilyModal open={familyOpen} user={user} onClose={() => setFamilyOpen(false)} onUpdated={(u) => { if (u) setUser(u); refresh(); }} toast={toast} />
         <FriendRequestModal open={friendOpen} user={user} onClose={() => setFriendOpen(false)} onChanged={() => { loadSession(user.id); refresh(); }} toast={toast} />
@@ -178,7 +387,7 @@ export default function App() {
   );
 }
 
-// 独立登录 / 注册页面（严禁列出任何其他用户账号信息）
+// 独立安全登录 / 注册页面（每次新打开网站均要求验证登录，不暴露任何他人账号列表）
 function AuthScreen({ onAuthed }: { onAuthed: (u: User, isNew: boolean) => void }) {
   const [tab, setTab] = useState<'login' | 'register'>('login');
   const [account, setAccount] = useState('');
@@ -205,24 +414,26 @@ function AuthScreen({ onAuthed }: { onAuthed: (u: User, isNew: boolean) => void 
   };
 
   const ROLES: { k: 'child' | 'parent' | 'grandparent' | 'friend'; icon: string; label: string; desc: string }[] = [
-    { k: 'child', icon: '👦', label: '孩子', desc: '攒积分换心愿，用 6 位 ID 加好友' },
-    { k: 'parent', icon: '👩', label: '父母', desc: '表现打分评价与心愿发奖审核' },
-    { k: 'grandparent', icon: '👵', label: '爷爷奶奶', desc: '自动开启老年模式，大字点赞加分' },
-    { k: 'friend', icon: '👧', label: '小伙伴', desc: '好友排行榜 PK 与伙伴群聊互动' },
+    { k: 'child', icon: '👦', label: '孩子（软萌风）', desc: '成长星球、心愿计划、扭蛋与存钱罐' },
+    { k: 'parent', icon: '👩', label: '父母（清新风）', desc: '快捷打分、亲子协力确认与数据看板' },
+    { k: 'grandparent', icon: '👵', label: '爷爷奶奶（国风关怀）', desc: '自动开启长辈大白话模式 + 语音播报' },
+    { k: 'friend', icon: '👧', label: '小伙伴（潮玩风）', desc: '好友积分榜 PK 与伙伴群聊互动' },
   ];
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-sky-100 via-amber-50 to-orange-100 p-4">
-      <div className="w-full max-w-md rounded-3xl bg-white p-8 shadow-2xl border border-white/80">
+    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-gradient-to-br from-slate-950 via-indigo-950 to-sky-900 p-4">
+      <div className="pointer-events-none absolute -left-20 -top-20 h-96 w-96 rounded-full bg-cyan-500/20 blur-3xl" />
+      <div className="pointer-events-none absolute -bottom-24 -right-20 h-96 w-96 rounded-full bg-amber-400/20 blur-3xl" />
+      <div className="relative w-full max-w-md rounded-3xl border border-white/25 bg-white/95 p-8 shadow-2xl backdrop-blur-xl">
         <div className="mb-6 text-center">
-          <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-3xl bg-gradient-to-br from-sky-500 to-amber-400 text-4xl text-white shadow-lg">⭐</div>
-          <h1 className="text-2xl font-extrabold text-slate-800">星愿积分屋</h1>
-          <p className="mt-1 text-xs text-slate-500">StarWish Bank · 请先登录或注册新成员账号</p>
+          <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-3xl bg-gradient-to-br from-indigo-600 via-sky-500 to-amber-400 text-4xl text-white shadow-lg">✨</div>
+          <h1 className="brand-title text-3xl font-extrabold text-slate-800" style={{ fontFamily: '"ZCOOL KuaiLe", sans-serif' }}>星愿积分屋</h1>
+          <p className="mt-1 text-xs text-slate-500">StarWish Bank · 安全认证入口（进入你的专属奇幻世界）</p>
         </div>
 
         <div className="mb-5 grid grid-cols-2 gap-2 rounded-2xl bg-slate-100 p-1">
-          <button onClick={() => { setTab('login'); setErr(''); }} className={`rounded-xl py-2 text-sm font-bold transition ${tab === 'login' ? 'bg-white text-sky-600 shadow' : 'text-slate-500'}`}>已有账号登录</button>
-          <button onClick={() => { setTab('register'); setErr(''); }} className={`rounded-xl py-2 text-sm font-bold transition ${tab === 'register' ? 'bg-white text-sky-600 shadow' : 'text-slate-500'}`}>新成员注册</button>
+          <button onClick={() => { setTab('login'); setErr(''); }} className={`rounded-xl py-2 text-sm font-bold transition ${tab === 'login' ? 'bg-white text-indigo-600 shadow' : 'text-slate-500'}`}>已有账号登录</button>
+          <button onClick={() => { setTab('register'); setErr(''); }} className={`rounded-xl py-2 text-sm font-bold transition ${tab === 'register' ? 'bg-white text-indigo-600 shadow' : 'text-slate-500'}`}>新成员注册</button>
         </div>
 
         {tab === 'login' ? (
@@ -239,8 +450,8 @@ function AuthScreen({ onAuthed }: { onAuthed: (u: User, isNew: boolean) => void 
               </div>
             </div>
             {err && <div className="rounded-xl bg-rose-50 p-2.5 text-sm text-rose-600">{err}</div>}
-            <button disabled={busy} onClick={submitLogin} className="btn mt-2 w-full bg-gradient-to-r from-sky-500 to-amber-400 py-3 text-white font-bold">
-              <LogIn className="h-4 w-4" />立即登录
+            <button disabled={busy} onClick={submitLogin} className="btn mt-2 w-full bg-gradient-to-r from-indigo-600 via-sky-500 to-amber-400 py-3 text-white font-bold shadow-lg">
+              <LogIn className="h-4 w-4" />推开星愿之门 · 立即登录
             </button>
           </div>
         ) : (
@@ -257,23 +468,22 @@ function AuthScreen({ onAuthed }: { onAuthed: (u: User, isNew: boolean) => void 
             </div>
             <div>
               <label className="mb-1 block text-xs font-bold text-slate-600">设置密码（至少 4 位）</label>
-              <input className="input" type="password" placeholder="请设置登录密码" value={password} onChange={(e) => setPassword(e.target.value)} />
+              <input className="input" type="password" placeholder="请输入密码" value={password} onChange={(e) => setPassword(e.target.value)} />
             </div>
             <div>
-              <label className="mb-1.5 block text-xs font-bold text-slate-600">选择成员角色（注册自动生成 6 位 ID）</label>
+              <label className="mb-1 block text-xs font-bold text-slate-600">选择成员角色（自动匹配专属风格）</label>
               <div className="grid grid-cols-2 gap-2">
                 {ROLES.map((r) => (
-                  <button key={r.k} type="button" onClick={() => setRole(r.k)}
-                    className={`rounded-2xl border-2 p-2.5 text-left transition ${role === r.k ? 'border-sky-500 bg-sky-50' : 'border-slate-100 hover:border-sky-200'}`}>
-                    <div className="text-base font-bold">{r.icon} {r.label}</div>
-                    <div className="mt-0.5 text-[11px] text-slate-500">{r.desc}</div>
+                  <button key={r.k} type="button" onClick={() => setRole(r.k)} className={`rounded-2xl border-2 p-2.5 text-left transition ${role === r.k ? 'border-indigo-500 bg-indigo-50' : 'border-slate-200 hover:bg-slate-50'}`}>
+                    <div className="text-sm font-bold">{r.icon} {r.label}</div>
+                    <div className="text-[11px] text-slate-500">{r.desc}</div>
                   </button>
                 ))}
               </div>
             </div>
             {err && <div className="rounded-xl bg-rose-50 p-2.5 text-sm text-rose-600">{err}</div>}
-            <button disabled={busy} onClick={submitRegister} className="btn mt-2 w-full bg-gradient-to-r from-emerald-500 to-sky-500 py-3 text-white font-bold">
-              <Sparkles className="h-4 w-4" />注册并获取 6 位专属 ID
+            <button disabled={busy} onClick={submitRegister} className="btn mt-1 w-full bg-gradient-to-r from-emerald-500 to-sky-500 py-3 text-white font-bold shadow-lg">
+              <Sparkles className="h-4 w-4" />注册并开启专属世界
             </button>
           </div>
         )}

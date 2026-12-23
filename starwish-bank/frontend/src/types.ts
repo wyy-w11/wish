@@ -282,6 +282,7 @@ export interface Redemption {
   fulfilled_by: number | null;
   fulfilled_by_name: string | null;
   icon: string;
+  image_url?: string;
   type: string;
 }
 
