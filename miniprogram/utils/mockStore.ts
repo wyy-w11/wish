@@ -410,7 +410,7 @@ class MockStore {
 
   createGroup(userId: number, name: string, type: 'family' | 'friends', memberIds: number[]) {
     const u = this.getUser(userId);
-    const set = Array.from(new Set([userId, ...memberIds]));
+    const set = Array.from(new Set([userId].concat(memberIds)));
     const room: MockRoom = {
       id: ++this.nextId, type, name, family_id: type === 'family' ? (u.family_id || null) : null, creator_id: userId, direct_key: null, memberIds: set,
       messages: [{ id: ++this.nextId, room_id: 0, sender_id: u.id, msg_type: 'system', content: `${u.name} 创建了群聊「${name}」`, created_at: nowStr(), sender_name: u.name, sender_avatar: u.avatar, sender_role: u.role }],
@@ -481,7 +481,7 @@ class MockStore {
     };
     const accepted = this.acceptedFriendIds(2);
     const list = this.friends.filter(f => accepted.includes(f.user_id));
-    return [me, ...list].sort((a, b) => b.total - a.total).map((item, idx) => ({ ...item, rank: idx + 1 }));
+    return [me].concat(list).sort((a, b) => b.total - a.total).map((item, idx) => ({ ...item, rank: idx + 1 }));
   }
 
   getCompare(friendId: number): Compare {

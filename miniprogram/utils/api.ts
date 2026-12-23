@@ -21,7 +21,7 @@ import {
   User,
 } from './types';
 
-const BASE_URL = 'http://127.0.0.1:3001/api';
+const BASE_URL = 'https://starwish-bank.onrender.com/api';
 
 let currentUserId = 0;
 let onlineMode = true;
@@ -45,7 +45,7 @@ function wxRequest<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, d
       url: `${BASE_URL}${path}`,
       method,
       data,
-      timeout: 2200,
+      timeout: 15000,
       header,
       success(res) {
         const body = (res.data || {}) as Record<string, unknown>;
