@@ -46,45 +46,9 @@
 
 ### 2.1 系统总体架构图
 
-```mermaid
-flowchart TD
-    subgraph Client["前端单页应用（React 18 + TypeScript + Vite :5173）"]
-        Header["App.tsx 顶部沉浸式五角色切换栏 & 登录弹窗"]
-        Ctx["AppCtx 全局状态（当前用户 / refreshKey / Toast）"]
-        subgraph Views["五大角色主题视图（theme.ts 动态配色）"]
-            V1["ChildView 小明视角<br/>天空蓝+暖阳金"]
-            V2["ParentView 父母视角<br/>薄荷绿+温馨蓝 / Recharts"]
-            V3["GrandparentView 爷爷奶奶<br/>适老化大字号+温暖橘红"]
-            V4["FriendView 朋友们视角<br/>元气紫+竞技橙"]
-            V5["AdminView 系统管理员<br/>专业深蓝后台"]
-        end
-        API["api.ts 统一请求封装<br/>自动注入 x-user-id 请求头"]
-        Header --> Ctx
-        Ctx --> Views
-        Views --> API
-    end
+![星愿积分屋系统总体架构图（AI 高清版）](../docs/images/arch_v4.jpg)
 
-    Proxy["Vite Dev/Preview 代理<br/>/api -> http://localhost:3001"]
-
-    subgraph Server["后端 RESTful 服务（Node.js + Express :3001）"]
-        Auth["actor() 角色鉴权中间件 & 参数校验"]
-        Biz["核心业务引擎<br/>积分/等级/勋章/连签/额度/余额/PK计算"]
-        Audit["audit() 全量操作审计写入"]
-        DBLayer["db.js 数据访问与事务封装"]
-        Seed["seed.js 空库自动注入种子数据"]
-        Auth --> Biz
-        Biz --> Audit
-        Biz --> DBLayer
-        Audit --> DBLayer
-        Seed --> DBLayer
-    end
-
-    Storage[("SQLite 数据库文件<br/>backend/data/starwish.sqlite<br/>sql.js WebAssembly 持久化")]
-
-    API -->|HTTP JSON| Proxy
-    Proxy --> Auth
-    DBLayer <--> Storage
-```
+![星愿积分屋五类角色核心用例图（AI 高清版）](../docs/images/usecase_v4.jpg)
 
 ### 2.2 技术选型理由
 
@@ -164,20 +128,9 @@ starwish-bank/
 
 ### 3.2 核心实体关系（ER 图）
 
-```mermaid
-erDiagram
-    users ||--o{ point_logs : "operator_id / child_id"
-    tasks ||--o{ point_logs : "task_id"
-    users ||--o{ posts : "author_id"
-    posts ||--o{ post_likes : "post_id"
-    users ||--o{ post_likes : "user_id"
-    posts ||--o{ comments : "post_id"
-    users ||--o{ comments : "user_id"
-    gifts ||--o{ redemptions : "gift_id"
-    users ||--o{ redemptions : "child_id / fulfilled_by"
-    users ||--o| friend_stats : "user_id"
-    users ||--o{ audit_logs : "actor_id"
-```
+![云端数据库实体关系图（AI 高清版）](../docs/images/er_v4.jpg)
+
+![核心业务闭环时序图（AI 高清版）](../docs/images/sequence_v4.jpg)
 
 > **设计亮点**：小明的当前可用积分（`balance`）与历史累计积分（`totalEarned`）均不冗余存储静态字段，而是直接由 `point_logs` 流水表实时聚合计算（`SUM(delta)` 与 `SUM(delta > 0)`），从根源上杜绝“余额与账单不一致”的财务级 Bug。
 

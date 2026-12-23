@@ -20,6 +20,16 @@
 | **6. 财商与陪伴创新玩法** | 新增**星愿存钱罐**（3/7/14 天定期生息）、**全家心愿众筹**、**星愿幸运扭蛋**、**亲子协力挑战**（双倍积分）、**个性化心愿计划 3 步问卷**与**心愿许愿池**（家庭群半数投票/管理员直批自动上架） |
 | **7. 真·长辈关怀模式 & 14 款写实实物商城** | 长辈模式精简为大白话极简界面 + 中文语音朗读（Web Speech API）+ 一键快捷加减分；商城扩展至 14 款写实照片好礼并采用左侧分层导航 + 全局搜索 |
 
+### 🎨 视觉主题、创新功能与演化图谱全景展示
+
+![五套视觉主题全景对比](./docs/images/collage_themes.png)
+
+![四大核心创新功能全景](./docs/images/collage_features.png)
+
+![星球文明与四大建筑 4 阶演化图谱](./docs/images/planet_evolution.png)
+
+![60 款星愿仓库与亲子协商均值自动成交流程图](./docs/images/bargain_flow.png)
+
 ---
 
 ## 📄 第四次课程大作业完整 PDF 文档索引（0–7 号独立成册）
@@ -74,41 +84,9 @@
 
 ### 2.1 双端融合总体架构图
 
-```mermaid
-flowchart TD
-    subgraph MP["展示端 A：微信小程序（D:\\Desktop\\心愿）"]
-        MPUI["pages/index & pages/logs<br/>独立注册登录 / 五角色视图 / 老年模式<br/>实物照片商城 / 家庭 / 6位ID好友 / 私聊群聊"]
-        MPAPI["utils/api.ts 双模通信层<br/>wx.request + x-user-id 鉴权头"]
-        MPMOCK["utils/mockStore.ts 离线演示引擎<br/>真机/断网 2200ms 自动降级兜底"]
-        MPUI --> MPAPI
-        MPAPI -.->|断网自动降级| MPMOCK
-    end
+![星愿积分屋系统总体架构图（AI 高清版）](./docs/images/arch_v4.jpg)
 
-    subgraph WEB["展示端 B：Web 网页端（starwish-bank/frontend :5173）"]
-        WUI["App.tsx + SocialModals.tsx + 5 Views<br/>独立注册登录 / Recharts 看板 / 老年模式 / 私聊群聊"]
-        WPROXY["Vite 反向代理 /api -> :3001"]
-        WUI --> WPROXY
-    end
-
-    subgraph BE["共享后端服务（starwish-bank/backend :3001）"]
-        AUTH["actor() RBAC + is_family_admin 双重鉴权"]
-        BIZ["核心业务引擎<br/>积分聚合 / 限额校验 / 6位ID好友 / 家庭绑定"]
-        CHAT["pushDirectEvent() 互动卡片自动推私聊引擎"]
-        AUDIT["audit() 全量审计留痕"]
-        DB["db.js（sql.js SQLite WASM 事务封装）"]
-        AUTH --> BIZ
-        BIZ --> CHAT
-        BIZ --> AUDIT
-        CHAT --> DB
-        AUDIT --> DB
-    end
-
-    STORAGE[("SQLite 持久化数据库<br/>backend/data/starwish.sqlite<br/>16 张关系型数据表")]
-
-    MPAPI -->|HTTP JSON localhost:3001| AUTH
-    WPROXY -->|HTTP JSON| AUTH
-    DB <--> STORAGE
-```
+![星愿积分屋系统功能模块结构图（AI 高清版）](./docs/images/modules_v4.jpg)
 
 ### 2.2 技术选型与工程隔离
 
@@ -175,21 +153,9 @@ D:\Desktop\心愿\
 
 ### 3.2 核心实体关系（ER 图）
 
-```mermaid
-erDiagram
-    families ||--o{ users : "family_id"
-    users ||--o{ friendships : "requester_id / addressee_id"
-    users ||--o{ chat_room_members : "user_id"
-    chat_rooms ||--o{ chat_room_members : "room_id"
-    chat_rooms ||--o{ chat_messages : "room_id"
-    users ||--o{ point_logs : "operator_id / child_id"
-    tasks ||--o{ point_logs : "task_id"
-    gifts ||--o{ redemptions : "gift_id"
-    users ||--o{ posts : "author_id"
-    posts ||--o{ comments : "post_id"
-    users ||--o| friend_stats : "user_id"
-    users ||--o{ audit_logs : "actor_id"
-```
+![云端数据库实体关系图（AI 高清版）](./docs/images/er_v4.jpg)
+
+![核心业务闭环时序图（AI 高清版）](./docs/images/sequence_v4.jpg)
 
 ### 3.3 财务级余额聚合与种子数据设计
 
