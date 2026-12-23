@@ -301,13 +301,24 @@ Page({
 
   async refreshAll() {
     try {
-      const [
-        summary, rawGifts, tasks, redemptions, posts, trend, quota, leaderboard, kpi, settings, allTasks, rawAllGifts, auditLogs,
-      ] = await Promise.all([
+      const res = await Promise.all([
         api.getSummary(), api.getGifts(false), api.getTasks(false), api.getRedemptions(),
         api.getPosts(), api.getTrend(7), api.getQuota(), api.getLeaderboard(),
         api.getKpi(), api.getSettings(), api.getTasks(true), api.getGifts(true), api.getAudit(this.data.auditRoleFilter, 40),
       ]);
+      const summary = res[0];
+      const rawGifts = res[1];
+      const tasks = res[2];
+      const redemptions = res[3];
+      const posts = res[4];
+      const trend = res[5];
+      const quota = res[6];
+      const leaderboard = res[7];
+      const kpi = res[8];
+      const settings = res[9];
+      const allTasks = res[10];
+      const rawAllGifts = res[11];
+      const auditLogs = res[12];
 
       const gifts = rawGifts.map(g => ({ ...g, mpImage: toMpImage(g.image_url) }));
       const allGifts = rawAllGifts.map(g => ({ ...g, mpImage: toMpImage(g.image_url) }));
@@ -321,7 +332,7 @@ Page({
       const totalCatPts = summary.categories.reduce((acc, c) => acc + c.points, 0) || 1;
       const categories = summary.categories.map(c => ({ ...c, pct: Math.round((c.points / totalCatPts) * 100) }));
 
-      const maxEarned = Math.max(10, ...trend.map(t => t.earned));
+      const maxEarned = trend.reduce((m, t) => Math.max(m, t.earned), 10);
       const trendWithPct = trend.map(t => ({ ...t, barPct: Math.max(8, Math.round((t.earned / maxEarned) * 100)) }));
       const quotaPct = quota.limit > 0 ? Math.min(100, Math.round((quota.remaining / quota.limit) * 100)) : 0;
 
@@ -480,7 +491,9 @@ Page({
 
   async loadChatRooms() {
     try {
-      const [rooms, contacts] = await Promise.all([api.getChatRooms(), api.getChatContacts()]);
+      const chatRes = await Promise.all([api.getChatRooms(), api.getChatContacts()]);
+      const rooms = chatRes[0];
+      const contacts = chatRes[1];
       const peersMap: Record<number, User> = {};
       contacts.familyMembers.forEach(u => { peersMap[u.id] = u; });
       contacts.friends.forEach(u => { peersMap[u.id] = u; });

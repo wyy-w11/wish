@@ -18,11 +18,11 @@ Page({
   },
 
   async loadData() {
-    const [logs, auditLogs] = await Promise.all([
+    const res = await Promise.all([
       api.getLogs(80, this.data.typeFilter),
       api.getAudit('', 80),
     ]);
-    this.setData({ logs, auditLogs });
+    this.setData({ logs: res[0], auditLogs: res[1] });
   },
 
   onSwitchTab(e: WechatMiniprogram.BaseEvent) {
