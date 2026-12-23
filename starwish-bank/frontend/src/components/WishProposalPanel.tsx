@@ -91,7 +91,7 @@ export default function WishProposalPanel() {
     <Card>
       <SectionTitle
         icon={<Sparkles className="text-amber-500" />}
-        title="心愿许愿池（私聊管理员 / 家庭群半数投票通过）"
+        title="心愿许愿池"
         extra={
           canPropose && (
             <button onClick={() => setOpen(true)} className="btn bg-gradient-to-r from-amber-500 to-pink-500 px-3.5 py-2 text-xs text-white shadow">
@@ -151,7 +151,7 @@ export default function WishProposalPanel() {
                 {p.status === 'pending' && (
                   <div className="mt-3">
                     <div className="mb-1 flex justify-between text-xs text-slate-500">
-                      <span>家庭群民主投票进度：已有 <b>{p.agreeCount}</b> 人同意（需半数即 <b>{p.requiredVotes}</b> 人同意，或管理员直接通过）</span>
+                      <span>家庭投票进度：已有 <b>{p.agreeCount}</b> / <b>{p.requiredVotes}</b> 人同意</span>
                       <span className="font-bold text-amber-600">{pct}%</span>
                     </div>
                     <Progress value={pct} className="h-2.5" barClass="bg-gradient-to-r from-amber-400 to-emerald-500" />

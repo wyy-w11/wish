@@ -38,8 +38,8 @@ function getNavItems(role: Role, isSenior: boolean): NavItem[] {
   if (role === 'child') {
     return [
       { id: 'overview', label: '成长总览', desc: '成长星球 · 小星兽 · 心愿计划', keywords: '首页 总览 星球 宠物 计划 目标 进度', icon: <Compass className="h-5 w-5" /> },
-      { id: 'shop', label: '心愿兑换屋', desc: '实物照片商城 · 兑换与许愿池', keywords: '商城 礼物 兑换 乐高 游乐园 肯德基 家务 游戏', icon: <ShoppingBag className="h-5 w-5" /> },
-      { id: 'warehouse', label: '星愿超级仓库', desc: '60 款海量愿望 · 亲子砍价加入', keywords: '仓库 搜索 砍价 议价 协商 海量 心愿 玩具 美食 旅游', icon: <Sparkles className="h-5 w-5" /> },
+      { id: 'shop', label: '心愿兑换屋', desc: '兑换好礼 · 许愿池', keywords: '商城 礼物 兑换 乐高 游乐园 肯德基 家务 游戏', icon: <ShoppingBag className="h-5 w-5" /> },
+      { id: 'warehouse', label: '星愿仓库', desc: '海量心愿 · 亲子协商', keywords: '仓库 搜索 砍价 议价 协商 海量 心愿 玩具 美食 旅游', icon: <Sparkles className="h-5 w-5" /> },
       { id: 'bank', label: '星愿银行', desc: '存钱罐生息 · 全家心愿众筹', keywords: '银行 存钱罐 利息 定期 众筹 助力 财商', icon: <PiggyBank className="h-5 w-5" /> },
       { id: 'play', label: '扭蛋与协力', desc: '幸运扭蛋盲盒 · 亲子双人挑战', keywords: '扭蛋 盲盒 抽奖 亲子 协力 双倍', icon: <Dices className="h-5 w-5" /> },
       { id: 'feed', label: '动态与账本', desc: '发动态 · 8 枚勋章 · 积分明细', keywords: '动态 勋章 账单 明细 记录 朋友圈', icon: <BookOpen className="h-5 w-5" /> },
@@ -436,7 +436,7 @@ function AuthScreen({ onAuthed }: { onAuthed: (u: User, isNew: boolean) => void 
         <div className="mb-6 text-center">
           <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-3xl bg-gradient-to-br from-indigo-600 via-sky-500 to-amber-400 text-4xl text-white shadow-lg">✨</div>
           <h1 className="brand-title text-3xl font-extrabold text-slate-800" style={{ fontFamily: '"ZCOOL KuaiLe", sans-serif' }}>星愿积分屋</h1>
-          <p className="mt-1 text-xs text-slate-500">StarWish Bank · 安全认证入口（进入你的专属奇幻世界）</p>
+          <p className="mt-1 text-xs text-slate-500">StarWish Bank · 家庭成长激励空间</p>
         </div>
 
         <div className="mb-5 grid grid-cols-2 gap-2 rounded-2xl bg-slate-100 p-1">
@@ -479,7 +479,7 @@ function AuthScreen({ onAuthed }: { onAuthed: (u: User, isNew: boolean) => void 
               <input className="input" type="password" placeholder="请输入密码" value={password} onChange={(e) => setPassword(e.target.value)} />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-bold text-slate-600">选择成员角色（注册后可自由挑选任意主题风格）</label>
+              <label className="mb-1 block text-xs font-bold text-slate-600">选择成员角色</label>
               <div className="grid grid-cols-2 gap-2">
                 {ROLES.map((r) => (
                   <button key={r.k} type="button" onClick={() => setRole(r.k)} className={`rounded-2xl border-2 p-2.5 text-left transition ${role === r.k ? 'border-indigo-500 bg-indigo-50' : 'border-slate-200 hover:bg-slate-50'}`}>

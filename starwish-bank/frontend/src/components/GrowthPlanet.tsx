@@ -292,9 +292,9 @@ export default function GrowthPlanet({
         <div className="relative flex flex-wrap items-center justify-between gap-2">
           <div>
             <div className="flex items-center gap-2 text-xl font-extrabold text-amber-300">
-              <Rocket className="h-5 w-5" /> 我的星愿演化都市星球 &amp; 建筑升级平台
+              <Rocket className="h-5 w-5" /> 我的星愿星球
             </div>
-            <div className="text-xs text-sky-200/85">总积分驱动星球从光秃荒星进化为繁华都市 · 点击下方建筑查看 4 阶进化蓝图</div>
+            <div className="text-xs text-sky-200/85">点击建筑可查看升级图鉴</div>
           </div>
         </div>
 

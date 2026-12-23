@@ -70,7 +70,7 @@ export function StarBankPanel({ mode }: { mode: 'child' | 'supporter' }) {
       <Card>
         <SectionTitle
           icon={<PiggyBank className="text-amber-500" />}
-          title="儿童星愿存钱罐（定期储蓄生息）"
+          title="星愿存钱罐"
           extra={sv && <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-700">在存 {sv.activePrincipal} 分 · 累计利息 +{sv.totalEarnedInterest}</span>}
         />
         {mode === 'child' && (
@@ -119,7 +119,7 @@ export function StarBankPanel({ mode }: { mode: 'child' | 'supporter' }) {
       <Card>
         <SectionTitle
           icon={<Users className="text-pink-500" />}
-          title="全家心愿众筹（共筑头号心愿）"
+          title="全家心愿众筹"
           extra={<span className="rounded-full bg-pink-100 px-3 py-1 text-xs font-bold text-pink-700">家人已助力 +{totalBoost} 分</span>}
         />
         {gift ? (
@@ -237,7 +237,7 @@ export function GachaAndCoopPanel({ roleMode }: { roleMode: 'child' | 'parent' }
       <Card>
         <SectionTitle
           icon={<Sparkles className="text-violet-500" />}
-          title="星愿幸运扭蛋盲盒（20 分/次）"
+          title="星愿幸运扭蛋"
           extra={<span className="text-xs text-slate-500">共 {(prizes.data || []).length} 款惊喜奖品</span>}
         />
         {roleMode === 'child' && (
@@ -284,7 +284,7 @@ export function GachaAndCoopPanel({ roleMode }: { roleMode: 'child' | 'parent' }
       <Card>
         <SectionTitle
           icon={<Handshake className="text-emerald-500" />}
-          title="亲子双人协力挑战（双倍星光）"
+          title="亲子协力挑战"
           extra={<span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-700">共同完成 ×2 积分</span>}
         />
         <div className="space-y-3">

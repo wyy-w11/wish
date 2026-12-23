@@ -127,7 +127,7 @@ export default function GrandparentView({ activeTab = 'overview' }: { activeTab?
           <div className="grid gap-6 lg:grid-cols-2">
             <div className="rounded-4xl border-4 border-emerald-500/40 bg-white p-6 shadow-md">
               <div className="mb-4 flex items-center gap-2 text-3xl font-extrabold text-emerald-800">
-                <PlusCircle className="h-8 w-8 text-emerald-600" /> 夸奖加分（点一下就加上）
+                <PlusCircle className="h-8 w-8 text-emerald-600" /> 夸奖加分
               </div>
               <div className="grid gap-3">
                 {QUICK_ADD_ITEMS.map((it) => (
@@ -147,7 +147,7 @@ export default function GrandparentView({ activeTab = 'overview' }: { activeTab?
             <div className="space-y-6">
               <div className="rounded-4xl border-4 border-amber-500/40 bg-white p-6 shadow-md">
                 <div className="mb-4 flex items-center gap-2 text-3xl font-extrabold text-amber-900">
-                  <MinusCircle className="h-8 w-8 text-amber-600" /> 温馨提醒（小扣分）
+                  <MinusCircle className="h-8 w-8 text-amber-600" /> 温馨提醒
                 </div>
                 <div className="grid gap-3">
                   {QUICK_DEDUCT_ITEMS.map((it) => (

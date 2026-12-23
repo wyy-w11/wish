@@ -184,7 +184,7 @@ export default function ChildView({ activeTab = 'overview', onNavigate }: { acti
               <div className="flex flex-wrap items-center gap-1.5">
                 {onNavigate && (
                   <button onClick={() => onNavigate('warehouse')} className="btn bg-gradient-to-r from-pink-500 to-amber-500 px-3 py-1 text-xs text-white shadow">
-                    ＋ 从 60 款仓库挑心愿砍价
+                    ＋ 去星愿仓库挑选
                   </button>
                 )}
                 {FILTERS.map((f) => (

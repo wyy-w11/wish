@@ -125,11 +125,11 @@ export default function WishWarehousePanel({ mode = 'full' }: { mode?: 'full' | 
       <Card>
         <SectionTitle
           icon={<Scale className="text-amber-500" />}
-          title="亲子趣味砍价谈判桌（分差 ≤ 阈值自动取均值成交上架）"
+          title="心愿协商台"
           extra={<span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-800">{(negs.data || []).filter((x) => x.status === 'negotiating').length} 项协商中</span>}
         />
         {!negs.data || negs.data.length === 0 ? (
-          <Empty text="目前没有进行中的砍价，快从下方 60 款星愿仓库挑一个发起砍价吧！" />
+          <Empty text="暂无协商中的心愿，去下方星愿仓库挑一个吧！" />
         ) : (
           <div className="space-y-4">
             {negs.data.map((n) => {
@@ -145,8 +145,8 @@ export default function WishWarehousePanel({ mode = 'full' }: { mode?: 'full' | 
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="text-lg font-extrabold">{n.name}</span>
-                          <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600">仓库参考 {n.ref_cost} 分</span>
-                          <span className="rounded-full bg-sky-100 px-2.5 py-0.5 text-xs font-bold text-sky-700">自动成交阈值 ≤ {n.threshold} 分</span>
+                          <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600">参考 {n.ref_cost} 分</span>
+                          <span className="rounded-full bg-sky-100 px-2.5 py-0.5 text-xs font-bold text-sky-700">分差 ≤ {n.threshold} 分自动成交</span>
                           {n.status === 'agreed' && <span className="rounded-full bg-emerald-500 px-2.5 py-0.5 text-xs font-bold text-white">✅ 已按 {n.final_cost} 分上架兑换屋</span>}
                         </div>
                         <div className="mt-1 text-xs text-slate-500">{n.description} · 发起于 {timeAgo(n.created_at)}</div>
@@ -156,7 +156,7 @@ export default function WishWarehousePanel({ mode = 'full' }: { mode?: 'full' | 
                     {/* 双方报价拉锯牌 */}
                     <div className="flex items-center gap-2 rounded-2xl bg-white px-4 py-2 shadow-sm border border-amber-200">
                       <div className="text-center">
-                        <div className="text-[11px] text-slate-400">👦 小明出价</div>
+                        <div className="text-[11px] text-slate-400">👦 孩子出价</div>
                         <div className="text-xl font-black text-sky-600">{n.child_offer} 分</div>
                       </div>
                       <div className="px-2 text-center">
@@ -203,16 +203,16 @@ export default function WishWarehousePanel({ mode = 'full' }: { mode?: 'full' | 
                       />
                       <input
                         className="input flex-1 min-w-[180px] py-1.5 text-sm"
-                        placeholder="写一句砍价理由（同步推送私聊）"
+                        placeholder="写一句想法或理由…"
                         value={counterMsgs[n.id] || ''}
                         onChange={(e) => setCounterMsgs((m) => ({ ...m, [n.id]: e.target.value }))}
                       />
                       <button disabled={busy} onClick={() => sendOffer(n)} className="btn bg-gradient-to-r from-amber-500 to-orange-500 px-4 py-2 text-xs text-white shadow">
-                        <Scale className="h-4 w-4" /> 提交还价
+                        <Scale className="h-4 w-4" /> 提交报价
                       </button>
                       {(n.parent_offer !== null || !isChild) && (
                         <button disabled={busy} onClick={() => acceptOffer(n)} className="btn bg-emerald-600 px-4 py-2 text-xs text-white hover:bg-emerald-700">
-                          <Handshake className="h-4 w-4" /> 同意对方报价成交
+                          <Handshake className="h-4 w-4" /> 同意成交
                         </button>
                       )}
                     </div>
@@ -229,7 +229,7 @@ export default function WishWarehousePanel({ mode = 'full' }: { mode?: 'full' | 
         <Card>
           <SectionTitle
             icon={<Sparkles className="text-pink-500" />}
-            title={`星愿超级仓库（精选 ${WISH_CATALOG.length} 款海量心愿，搜到喜欢的点「＋」发起砍价加入兑换屋）`}
+            title="星愿仓库"
           />
           <div className="mb-4 flex flex-wrap items-center gap-3">
             <div className="relative flex-1 min-w-[220px]">
@@ -272,7 +272,7 @@ export default function WishWarehousePanel({ mode = 'full' }: { mode?: 'full' | 
                       onClick={() => openStartModal(w)}
                       className="btn rounded-xl bg-gradient-to-r from-pink-500 to-amber-500 px-3 py-1.5 text-xs text-white shadow hover:scale-105"
                     >
-                      <Plus className="h-3.5 w-3.5" /> 加入并砍价
+                      <Plus className="h-3.5 w-3.5" /> 加入心愿
                     </button>
                   </div>
                 </div>
@@ -283,7 +283,7 @@ export default function WishWarehousePanel({ mode = 'full' }: { mode?: 'full' | 
       )}
 
       {/* 发起砍价弹窗 */}
-      <Modal open={!!picked} onClose={() => setPicked(null)} title="⚖️ 发起亲子砍价 · 加入心愿兑换屋">
+      <Modal open={!!picked} onClose={() => setPicked(null)} title="✨ 加入心愿协商">
         {picked && (
           <div className="space-y-4">
             <div className="flex items-center gap-3 rounded-2xl bg-amber-50 p-3">
@@ -299,19 +299,19 @@ export default function WishWarehousePanel({ mode = 'full' }: { mode?: 'full' | 
                 <input className="input font-bold" type="number" min={10} max={5000} value={initOffer} onChange={(e) => setInitOffer(Number(e.target.value))} />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-bold text-slate-600">自动均值成交阈值（分差 ≤）</label>
+                <label className="mb-1 block text-xs font-bold text-slate-600">达成共识分差（≤）</label>
                 <input className="input font-bold" type="number" min={5} max={50} value={threshold} onChange={(e) => setThreshold(Number(e.target.value))} />
               </div>
             </div>
             <div>
-              <label className="mb-1 block text-xs font-bold text-slate-600">给爸爸妈妈的砍价留言</label>
+              <label className="mb-1 block text-xs font-bold text-slate-600">给家长的留言</label>
               <textarea className="input min-h-[70px] resize-none" maxLength={120} value={initMsg} onChange={(e) => setInitMsg(e.target.value)} />
             </div>
             <div className="rounded-2xl bg-sky-50 p-3 text-xs text-sky-800">
-              💡 规则：提交后将同步私聊家长并在家庭群播报。比如爸爸出 <b>50</b>、小明出 <b>40</b>，分差 10 ≤ 阈值 {threshold} 分时，系统将<b>自动按双方平均值 45 分成交</b>并加入你的心愿兑换屋！
+              💡 双方报价分差 ≤ {threshold} 分时将自动取均值达成共识，并上架至心愿兑换屋。
             </div>
             <button disabled={busy} onClick={startNegotiation} className="btn w-full bg-gradient-to-r from-pink-500 to-amber-500 py-3 text-white shadow-lg">
-              🚀 发出报价 · 开始砍价！
+              🚀 发送心愿报价
             </button>
           </div>
         )}
