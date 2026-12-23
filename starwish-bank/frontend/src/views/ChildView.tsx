@@ -9,6 +9,7 @@ import GrowthPlanet from '../components/GrowthPlanet';
 import WishPlannerModal from '../components/WishPlannerModal';
 import { StarBankPanel, GachaAndCoopPanel } from '../components/StarBankAndPlay';
 import WishProposalPanel from '../components/WishProposalPanel';
+import WishWarehousePanel from '../components/WishWarehousePanel';
 
 type Filter = 'all' | 'toy' | 'privilege' | 'affordable';
 const FILTERS: { key: Filter; label: string }[] = [
@@ -145,9 +146,16 @@ export default function ChildView({ activeTab = 'overview', onNavigate }: { acti
           <div className="grid gap-6 xl:grid-cols-3">
           <Card className="xl:col-span-2">
             <SectionTitle icon={<ShoppingBag className="text-sky-500" />} title="心愿实物兑换屋" extra={
-              <div className="flex flex-wrap gap-1.5">{FILTERS.map((f) => (
-                <button key={f.key} onClick={() => setFilter(f.key)} className={`rounded-full px-3 py-1 text-xs font-semibold transition ${filter === f.key ? 'bg-sky-500 text-white shadow' : 'bg-sky-50 text-sky-700 hover:bg-sky-100'}`}>{f.label}</button>
-              ))}</div>} />
+              <div className="flex flex-wrap items-center gap-1.5">
+                {onNavigate && (
+                  <button onClick={() => onNavigate('warehouse')} className="btn bg-gradient-to-r from-pink-500 to-amber-500 px-3 py-1 text-xs text-white shadow">
+                    ＋ 从 60 款仓库挑心愿砍价
+                  </button>
+                )}
+                {FILTERS.map((f) => (
+                  <button key={f.key} onClick={() => setFilter(f.key)} className={`rounded-full px-3 py-1 text-xs font-semibold transition ${filter === f.key ? 'bg-sky-500 text-white shadow' : 'bg-sky-50 text-sky-700 hover:bg-sky-100'}`}>{f.label}</button>
+                ))}
+              </div>} />
             {gifts.loading && !gifts.data ? <Loading /> : list.length === 0 ? <Empty text="这个分类下暂时没有礼物" /> : (
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {list.map((g) => (
@@ -203,6 +211,9 @@ export default function ChildView({ activeTab = 'overview', onNavigate }: { acti
         </div>
         </div>
       )}
+
+      {/* ==================== 分页 2.5：星愿超级仓库与亲子砍价 ==================== */}
+      {activeTab === 'warehouse' && <WishWarehousePanel mode="full" />}
 
       {/* ==================== 分页 3：星愿银行 ==================== */}
       {activeTab === 'bank' && <StarBankPanel mode="child" />}

@@ -7,6 +7,7 @@ import { CATEGORIES, CATEGORY_META } from '../theme';
 import { Card, Empty, Loading, SectionTitle, celebrate, timeAgo, useApi, useApp } from '../components/common';
 import { StarBankPanel, GachaAndCoopPanel } from '../components/StarBankAndPlay';
 import WishProposalPanel from '../components/WishProposalPanel';
+import WishWarehousePanel from '../components/WishWarehousePanel';
 
 const PRAISE = ['太棒了！👍', '进步很大！', '认真负责 💯', '坚持就是胜利', '妈妈为你骄傲 ❤️', '自觉性真强', '继续保持哦', '超出预期 🌟'];
 
@@ -175,6 +176,7 @@ export default function ParentView({ activeTab = 'score' }: { activeTab?: string
 
       {activeTab === 'review' && (
         <div className="space-y-6">
+          <WishWarehousePanel mode="negotiationsOnly" />
           <WishProposalPanel />
           <GachaAndCoopPanel roleMode="parent" />
         </div>

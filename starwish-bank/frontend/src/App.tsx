@@ -38,7 +38,8 @@ function getNavItems(role: Role, isSenior: boolean): NavItem[] {
   if (role === 'child') {
     return [
       { id: 'overview', label: '成长总览', desc: '成长星球 · 小星兽 · 心愿计划', keywords: '首页 总览 星球 宠物 计划 目标 进度', icon: <Compass className="h-5 w-5" /> },
-      { id: 'shop', label: '心愿兑换屋', desc: '实物照片商城 · 兑换与定计划', keywords: '商城 礼物 兑换 乐高 游乐园 肯德基 家务 游戏', icon: <ShoppingBag className="h-5 w-5" /> },
+      { id: 'shop', label: '心愿兑换屋', desc: '实物照片商城 · 兑换与许愿池', keywords: '商城 礼物 兑换 乐高 游乐园 肯德基 家务 游戏', icon: <ShoppingBag className="h-5 w-5" /> },
+      { id: 'warehouse', label: '星愿超级仓库', desc: '60 款海量愿望 · 亲子砍价加入', keywords: '仓库 搜索 砍价 议价 协商 海量 心愿 玩具 美食 旅游', icon: <Sparkles className="h-5 w-5" /> },
       { id: 'bank', label: '星愿银行', desc: '存钱罐生息 · 全家心愿众筹', keywords: '银行 存钱罐 利息 定期 众筹 助力 财商', icon: <PiggyBank className="h-5 w-5" /> },
       { id: 'play', label: '扭蛋与协力', desc: '幸运扭蛋盲盒 · 亲子双人挑战', keywords: '扭蛋 盲盒 抽奖 亲子 协力 双倍', icon: <Dices className="h-5 w-5" /> },
       { id: 'feed', label: '动态与账本', desc: '发动态 · 8 枚勋章 · 积分明细', keywords: '动态 勋章 账单 明细 记录 朋友圈', icon: <BookOpen className="h-5 w-5" /> },

@@ -1483,6 +1483,144 @@ app.post('/api/wish-proposals/:id/admin-decide', wrap(async (req) => {
   return { ok: true, proposal: await db.get('SELECT * FROM wish_proposals WHERE id = ?', [p.id]) };
 }));
 
+// ---------- v4 创新模块：星愿超级仓库 + 亲子趣味砍价协商（分差 <= 阈值自动均值成交上架） ----------
+async function finalizeNegotiationInTx(neg, finalCost, reasonText, actorUser, historyArr) {
+  const t = db.now();
+  const giftId = (await db.run(
+    `INSERT INTO gifts (name, type, cost, icon, image_url, description, stock, is_top_wish, active)
+     VALUES (?,?,?,?,?,?,5,0,1)`,
+    [neg.name, neg.type, Number(finalCost), neg.icon || '🎁', neg.image_url || '', neg.description || `${neg.name}（亲子砍价成交）`]
+  )).lastInsertRowid;
+
+  await db.run(
+    `UPDATE wish_negotiations SET status = 'agreed', final_cost = ?, deal_reason = ?, created_gift_id = ?, history_json = ?, settled_at = ? WHERE id = ?`,
+    [Number(finalCost), reasonText, giftId, JSON.stringify(historyArr), t, neg.id]
+  );
+  await audit(actorUser, `亲子砍价成交：「${neg.name}」最终定价 ${finalCost} 分（${reasonText}）`, 'gift');
+  await pushFamilyBroadcast(actorUser.id, `🤝 砍价成交喜报！心愿【${neg.name}】以 ${finalCost} 分正式达成共识（${reasonText}），已自动加入小明的心愿兑换屋！`, 'system');
+  const otherUid = actorUser.role === 'child'
+    ? ((await db.get(`SELECT id FROM users WHERE role IN ('parent','admin') ORDER BY id LIMIT 1`))?.id || 3)
+    : CHILD_ID;
+  await pushDirectEvent(actorUser.id, otherUid, 'redeem', `🎉 心愿【${neg.name}】砍价成功，最终成交价 ${finalCost} 分（${reasonText}），已上架心愿兑换屋！`, { giftName: neg.name, cost: finalCost });
+  return giftId;
+}
+
+app.get('/api/negotiations', wrap(async () => {
+  const rows = await db.all(
+    `SELECT * FROM wish_negotiations ORDER BY CASE WHEN status = 'negotiating' THEN 0 ELSE 1 END, id DESC`
+  );
+  return rows.map((r) => {
+    let history = [];
+    try { history = JSON.parse(r.history_json || '[]'); } catch (_) {}
+    const diff = (r.parent_offer !== null && r.parent_offer !== undefined)
+      ? Math.abs(Number(r.parent_offer) - Number(r.child_offer))
+      : null;
+    return { ...r, history, diff };
+  });
+}));
+
+app.post('/api/negotiations', wrap(async (req, res) => {
+  const u = await actor(req, 'child', 'parent', 'admin');
+  const b = req.body || {};
+  const name = str(b.name, '愿望名称', 40);
+  const category = (b.category || '玩具积木').toString().slice(0, 20);
+  const type = b.type === 'privilege' ? 'privilege' : 'toy';
+  const refCost = intIn(b.refCost ?? 100, '参考积分', 10, 5000);
+  const childOffer = intIn(b.offer ?? Math.max(10, Math.round(refCost * 0.8)), '期望出价', 10, 5000);
+  const threshold = intIn(b.threshold ?? 15, '自动成交阈值', 5, 50);
+  const icon = (b.icon || '🎁').toString().slice(0, 4);
+  const imageUrl = (b.imageUrl || '').toString().slice(0, 300);
+  const description = (b.description || '').toString().slice(0, 200);
+  const msg = (b.message || `我从星愿仓库挑中了「${name}」（参考 ${refCost} 分），我想出 ${childOffer} 分，大家觉得可以吗？`).toString().slice(0, 140);
+
+  const history = [{ by: 'child', name: u.name, price: childOffer, msg, at: db.now() }];
+  const id = await db.transaction(async () => {
+    const t = db.now();
+    const nid = (await db.run(
+      `INSERT INTO wish_negotiations (child_id, name, category, type, icon, image_url, description, ref_cost, child_offer, parent_offer, threshold, last_by, status, history_json, created_at)
+       VALUES (?,?,?,?,?,?,?,?,?,NULL,?,'child','negotiating',?,?)`,
+      [CHILD_ID, name, category, type, icon, imageUrl, description, refCost, childOffer, threshold, JSON.stringify(history), t]
+    )).lastInsertRowid;
+    await audit(u, `从星愿仓库发起砍价：「${name}」出价 ${childOffer} 分（参考 ${refCost} 分）`, 'gift');
+    const parent = await db.get(`SELECT id FROM users WHERE role IN ('parent','admin') ORDER BY id LIMIT 1`);
+    if (parent && parent.id !== u.id) {
+      await pushDirectEvent(u.id, parent.id, 'redeem', `🏷️ ${u.name}从星愿仓库选中【${name}】，开价 ${childOffer} 分（参考 ${refCost} 分）：“${msg}” — 快来砍价协商吧！`, { giftName: name, cost: childOffer });
+    }
+    await pushFamilyBroadcast(u.id, `🏷️ 砍价开始！${u.name}想把仓库里的【${name}】加入心愿兑换屋，开价 ${childOffer} 分（差价 ≤ ${threshold} 分自动取均值成交）！`, 'system');
+    return nid;
+  });
+  res.status(201);
+  return db.get('SELECT * FROM wish_negotiations WHERE id = ?', [id]);
+}));
+
+app.post('/api/negotiations/:id/offer', wrap(async (req) => {
+  const u = await actor(req, 'child', 'parent', 'grandparent', 'admin');
+  const neg = await db.get('SELECT * FROM wish_negotiations WHERE id = ?', [Number(req.params.id)]);
+  if (!neg) throw new HttpError(404, '砍价记录不存在');
+  if (neg.status !== 'negotiating') throw new HttpError(409, '该心愿砍价已结束');
+  const b = req.body || {};
+  const price = intIn(b.price, '报价积分', 10, 5000);
+  const side = u.role === 'child' ? 'child' : 'parent';
+  const msg = (b.message || (side === 'child' ? `${u.name}还价到 ${price} 分，求同意～` : `${u.name}出价 ${price} 分，这个很公道吧！`)).toString().slice(0, 140);
+
+  let history = [];
+  try { history = JSON.parse(neg.history_json || '[]'); } catch (_) {}
+  history.push({ by: side, name: u.name, price, msg, at: db.now() });
+
+  const nextChildOffer = side === 'child' ? price : Number(neg.child_offer);
+  const nextParentOffer = side === 'parent' ? price : (neg.parent_offer !== null && neg.parent_offer !== undefined ? Number(neg.parent_offer) : null);
+
+  let autoAgreed = false;
+  let finalCost = null;
+  let dealReason = '';
+
+  await db.transaction(async () => {
+    await db.run(
+      `UPDATE wish_negotiations SET child_offer = ?, parent_offer = ?, last_by = ?, history_json = ? WHERE id = ?`,
+      [nextChildOffer, nextParentOffer, side, JSON.stringify(history), neg.id]
+    );
+    if (nextParentOffer !== null) {
+      const diff = Math.abs(nextParentOffer - nextChildOffer);
+      if (diff === 0) {
+        autoAgreed = true;
+        finalCost = nextChildOffer;
+        dealReason = `双方达成完全共识 ${finalCost} 分`;
+      } else if (diff <= Number(neg.threshold)) {
+        autoAgreed = true;
+        finalCost = Math.round((nextChildOffer + nextParentOffer) / 2);
+        dealReason = `双方报价差仅 ${diff} 分（≤ 阈值 ${neg.threshold} 分），系统自动取均值 ${finalCost} 分成交`;
+      }
+    }
+    if (autoAgreed) {
+      await finalizeNegotiationInTx(neg, finalCost, dealReason, u, history);
+    } else {
+      const otherUid = side === 'child'
+        ? ((await db.get(`SELECT id FROM users WHERE role IN ('parent','admin') ORDER BY id LIMIT 1`))?.id || 3)
+        : CHILD_ID;
+      await pushDirectEvent(u.id, otherUid, 'text', `⚖️ 砍价回合：【${neg.name}】${u.name}最新报价 ${price} 分：“${msg}”`);
+    }
+  });
+  return { ok: true, autoAgreed, finalCost, dealReason, negotiation: await db.get('SELECT * FROM wish_negotiations WHERE id = ?', [neg.id]) };
+}));
+
+app.post('/api/negotiations/:id/accept', wrap(async (req) => {
+  const u = await actor(req, 'child', 'parent', 'grandparent', 'admin');
+  const neg = await db.get('SELECT * FROM wish_negotiations WHERE id = ?', [Number(req.params.id)]);
+  if (!neg) throw new HttpError(404, '砍价记录不存在');
+  if (neg.status !== 'negotiating') throw new HttpError(409, '该心愿砍价已结束');
+  const side = u.role === 'child' ? 'child' : 'parent';
+  const agreedPrice = side === 'child'
+    ? (neg.parent_offer !== null && neg.parent_offer !== undefined ? Number(neg.parent_offer) : Number(neg.child_offer))
+    : Number(neg.child_offer);
+  let history = [];
+  try { history = JSON.parse(neg.history_json || '[]'); } catch (_) {}
+  history.push({ by: side, name: u.name, price: agreedPrice, msg: `🤝 ${u.name}爽快同意按 ${agreedPrice} 分成交！`, at: db.now() });
+  await db.transaction(async () => {
+    await finalizeNegotiationInTx(neg, agreedPrice, `${u.name}直接同意对方报价 ${agreedPrice} 分`, u, history);
+  });
+  return { ok: true, finalCost: agreedPrice };
+}));
+
 app.use('/api', (req, res) => res.status(404).json({ error: '接口不存在' }));
 
 // ---------- 生产环境静态托管前端打包产物（frontend/dist） ----------

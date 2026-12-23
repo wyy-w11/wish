@@ -5,6 +5,7 @@ import type { AuditLog, Gift, Kpi, Setting, Task } from '../types';
 import { CATEGORIES, CATEGORY_META, ROLE_LABEL } from '../theme';
 import { Card, Empty, Loading, Modal, SectionTitle, useApi, useApp } from '../components/common';
 import WishProposalPanel from '../components/WishProposalPanel';
+import WishWarehousePanel from '../components/WishWarehousePanel';
 
 type Tab = 'tasks' | 'gifts' | 'settings' | 'audit';
 const TABS: { key: Tab; label: string; icon: ReactNode }[] = [
@@ -40,6 +41,7 @@ export default function AdminView() {
           </div>
         ))}
       </div>
+      <WishWarehousePanel mode="negotiationsOnly" />
       <WishProposalPanel />
       <div className="flex flex-wrap gap-2">
         {TABS.map((t) => (
