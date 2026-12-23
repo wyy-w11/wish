@@ -8,6 +8,7 @@ import PostCard from '../components/PostCard';
 import GrowthPlanet from '../components/GrowthPlanet';
 import WishPlannerModal from '../components/WishPlannerModal';
 import { StarBankPanel, GachaAndCoopPanel } from '../components/StarBankAndPlay';
+import WishProposalPanel from '../components/WishProposalPanel';
 
 type Filter = 'all' | 'toy' | 'privilege' | 'affordable';
 const FILTERS: { key: Filter; label: string }[] = [
@@ -139,7 +140,9 @@ export default function ChildView({ activeTab = 'overview', onNavigate }: { acti
 
       {/* ==================== 分页 2：心愿兑换屋 ==================== */}
       {activeTab === 'shop' && (
-        <div className="grid gap-6 xl:grid-cols-3">
+        <div className="space-y-6">
+          <WishProposalPanel />
+          <div className="grid gap-6 xl:grid-cols-3">
           <Card className="xl:col-span-2">
             <SectionTitle icon={<ShoppingBag className="text-sky-500" />} title="心愿实物兑换屋" extra={
               <div className="flex flex-wrap gap-1.5">{FILTERS.map((f) => (
@@ -197,6 +200,7 @@ export default function ChildView({ activeTab = 'overview', onNavigate }: { acti
               </ul>
             )}
           </Card>
+        </div>
         </div>
       )}
 

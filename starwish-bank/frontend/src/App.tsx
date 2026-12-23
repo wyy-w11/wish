@@ -10,6 +10,7 @@ import { ROLE_DEFAULT_STYLE, THEMES, VISUAL_STYLES, type VisualStyle } from './t
 import { AppCtx, Modal, ToastHost, type Toast } from './components/common';
 import { ChatModal, FamilyModal, FriendRequestModal } from './components/SocialModals';
 import PortalIntro from './components/PortalIntro';
+import AnimatedBackdrop from './components/AnimatedBackdrop';
 import ChildView from './views/ChildView';
 import ParentView from './views/ParentView';
 import GrandparentView from './views/GrandparentView';
@@ -263,7 +264,8 @@ export default function App() {
     <AppCtx.Provider value={{ user, refreshKey, refresh, toast }}>
       {showIntro && <PortalIntro styleId={visualStyle} userName={user.name} onDone={() => setShowIntro(false)} />}
 
-      <div className={`min-h-screen transition-all duration-500 ${styleCfg.cssClass} ${isSenior ? 'senior-mode' : ''}`}>
+      <div className={`relative min-h-screen transition-all duration-500 ${styleCfg.cssClass} ${isSenior ? 'senior-mode' : ''}`}>
+        <AnimatedBackdrop styleId={visualStyle} />
         {/* 顶部栏 */}
         <header className={`sticky top-0 z-40 ${styleCfg.header} text-white shadow-lg transition-all duration-500`}>
           <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-3 px-4 py-3">
@@ -311,7 +313,7 @@ export default function App() {
         </header>
 
         {/* 主体：左侧分层导航栏 + 右侧分页工作区 */}
-        <div className="mx-auto flex max-w-[1440px]">
+        <div className="relative z-10 mx-auto flex max-w-[1440px]">
           <aside className={`sticky top-[64px] hidden h-[calc(100vh-64px)] w-64 shrink-0 border-r backdrop-blur-md lg:block ${styleCfg.sidebar}`}>
             {sidebarContent}
           </aside>

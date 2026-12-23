@@ -4,6 +4,7 @@ import { api } from '../api';
 import type { CrowdfundData, Post, Quota, Summary } from '../types';
 import { Loading, Modal, celebrate, useApi, useApp } from '../components/common';
 import PostCard from '../components/PostCard';
+import WishProposalPanel from '../components/WishProposalPanel';
 
 const PHRASES = ['乖孙真能干！', '爷爷奶奶为你骄傲 ❤️', '注意保护眼睛别太累', '周末来家里吃大饺子', '继续加油哦！'];
 
@@ -182,6 +183,7 @@ export default function GrandparentView({ activeTab = 'overview' }: { activeTab?
               )}
             </div>
           </div>
+          <WishProposalPanel />
         </>
       )}
 

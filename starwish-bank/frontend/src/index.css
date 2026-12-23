@@ -2,6 +2,9 @@
 @tailwind components;
 @tailwind utilities;
 
+html {
+  font-size: 17px; /* 整体基准字号调大，阅读更舒适清晰 */
+}
 html, body, #root {
   min-height: 100%;
 }
@@ -9,123 +12,154 @@ body {
   @apply font-sans text-slate-800 antialiased;
 }
 
-/* ==================== 5 套风格迥异的视觉主题与专属字体 ==================== */
+/* ==================== 6 套高对比度视觉主题与专属字体 ==================== */
 
 /* 1. 可爱软萌风（默认：小明） */
 .theme-kawaii {
-  font-family: "ZCOOL KuaiLe", "YouYuan", "幼圆", "PingFang SC", "Microsoft YaHei", sans-serif;
-  background-color: #fff5f8;
+  font-family: "ZCOOL KuaiLe", "YouYuan", "幼圆", "Microsoft YaHei", sans-serif;
+  color: #3b1d2e;
+  background-color: #fff6f9;
   background-image:
-    radial-gradient(circle at 18% 20%, rgba(255, 182, 213, 0.35), transparent 36%),
-    radial-gradient(circle at 85% 15%, rgba(147, 197, 253, 0.35), transparent 38%),
-    radial-gradient(#fbcfe8 1.4px, transparent 1.4px);
-  background-size: 100% 100%, 100% 100%, 24px 24px;
+    radial-gradient(circle at 18% 20%, rgba(255, 182, 213, 0.38), transparent 38%),
+    radial-gradient(circle at 85% 18%, rgba(147, 197, 253, 0.35), transparent 40%);
+}
+.theme-kawaii .card {
+  background: rgba(255, 255, 255, 0.94) !important;
+  border: 2px solid #fbcfe8 !important;
+  color: #331826;
 }
 .theme-kawaii h1, .theme-kawaii h2, .theme-kawaii .brand-title {
-  font-family: "ZCOOL KuaiLe", "YouYuan", "幼圆", cursive;
+  font-family: "ZCOOL KuaiLe", "YouYuan", cursive;
   letter-spacing: 0.04em;
 }
 
-/* 2. 霸气科幻风（默认：管理员 / 探索模式） */
+/* 2. 霸气科幻风（默认：管理员）— 严格深底亮字高对比 */
 .theme-scifi {
-  font-family: "Orbitron", "ZCOOL QingKe HuangYou", "Microsoft YaHei", sans-serif;
-  color: #e2e8f0;
-  background-color: #070d1f;
+  font-family: "ZCOOL QingKe HuangYou", "Orbitron", "Microsoft YaHei", sans-serif;
+  color: #f1f5f9;
+  background-color: #050b1a;
   background-image:
-    radial-gradient(circle at 20% 15%, rgba(56, 189, 248, 0.2), transparent 40%),
-    radial-gradient(circle at 80% 80%, rgba(139, 92, 246, 0.22), transparent 45%),
+    radial-gradient(circle at 20% 15%, rgba(14, 165, 233, 0.22), transparent 42%),
+    radial-gradient(circle at 80% 80%, rgba(124, 58, 237, 0.24), transparent 46%),
     linear-gradient(rgba(56, 189, 248, 0.06) 1px, transparent 1px),
     linear-gradient(90deg, rgba(56, 189, 248, 0.06) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 32px 32px, 32px 32px;
+  background-size: 100% 100%, 100% 100%, 34px 34px, 34px 34px;
 }
-.theme-scifi .card {
-  background: rgba(15, 23, 42, 0.82) !important;
-  border-color: rgba(56, 189, 248, 0.32) !important;
-  color: #e2e8f0 !important;
-  box-shadow: 0 0 28px rgba(14, 165, 233, 0.14);
+.theme-scifi .card, .theme-dream .card {
+  background: rgba(15, 23, 42, 0.88) !important;
+  border: 1.5px solid rgba(56, 189, 248, 0.36) !important;
+  color: #f1f5f9 !important;
+  box-shadow: 0 8px 32px rgba(14, 165, 233, 0.16);
 }
-.theme-scifi .section-title,
-.theme-scifi .text-slate-800,
-.theme-scifi .text-slate-700 {
+.theme-scifi .section-title, .theme-dream .section-title,
+.theme-scifi .text-slate-800, .theme-dream .text-slate-800,
+.theme-scifi .text-slate-700, .theme-dream .text-slate-700 {
+  color: #f8fafc !important;
+}
+.theme-scifi .text-slate-600, .theme-dream .text-slate-600,
+.theme-scifi .text-slate-500, .theme-dream .text-slate-500,
+.theme-scifi .text-slate-400, .theme-dream .text-slate-400 {
+  color: #cbd5e1 !important;
+}
+.theme-scifi .bg-white, .theme-dream .bg-white,
+.theme-scifi .bg-slate-50, .theme-dream .bg-slate-50,
+.theme-scifi .bg-sky-50, .theme-dream .bg-sky-50,
+.theme-scifi .bg-amber-50, .theme-dream .bg-amber-50,
+.theme-scifi .bg-emerald-50, .theme-dream .bg-emerald-50,
+.theme-scifi .bg-pink-50, .theme-dream .bg-pink-50 {
+  background-color: rgba(30, 41, 59, 0.92) !important;
   color: #f1f5f9 !important;
 }
-.theme-scifi .text-slate-600,
-.theme-scifi .text-slate-500 {
-  color: #94a3b8 !important;
-}
-.theme-scifi .bg-white,
-.theme-scifi .bg-slate-50 {
-  background-color: rgba(30, 41, 59, 0.85) !important;
-  color: #e2e8f0;
-}
-.theme-scifi .input {
-  background-color: rgba(15, 23, 42, 0.9) !important;
-  border-color: rgba(56, 189, 248, 0.35) !important;
-  color: #f8fafc !important;
+.theme-scifi .input, .theme-dream .input {
+  background-color: rgba(15, 23, 42, 0.96) !important;
+  border-color: rgba(56, 189, 248, 0.45) !important;
+  color: #ffffff !important;
 }
 .theme-scifi h1, .theme-scifi h2, .theme-scifi .brand-title {
   font-family: "Orbitron", "ZCOOL QingKe HuangYou", sans-serif;
   letter-spacing: 0.06em;
 }
 
-/* 3. 酷炫国风（默认：爷爷奶奶 / 书香门第） */
+/* 3. 酷炫国风（默认：爷爷奶奶）— 宣纸米白 + 深墨朱砂高对比 */
 .theme-guofeng {
-  font-family: "Noto Serif SC", "KaiTi", "楷体", "SimSun", serif;
-  color: #2c1e16;
-  background-color: #f7f2e7;
+  font-family: "ZCOOL XiaoWei", "Noto Serif SC", "KaiTi", "SimSun", serif;
+  color: #23160f;
+  background-color: #f6f0e2;
   background-image:
-    radial-gradient(circle at 12% 18%, rgba(185, 28, 28, 0.08), transparent 36%),
-    radial-gradient(circle at 88% 82%, rgba(180, 83, 9, 0.11), transparent 40%),
-    repeating-linear-gradient(0deg, rgba(120, 80, 40, 0.025) 0px, rgba(120, 80, 40, 0.025) 1px, transparent 1px, transparent 28px);
+    radial-gradient(circle at 12% 18%, rgba(185, 28, 28, 0.09), transparent 36%),
+    radial-gradient(circle at 88% 82%, rgba(180, 83, 9, 0.12), transparent 40%);
 }
 .theme-guofeng .card {
-  background: rgba(255, 252, 245, 0.94) !important;
-  border: 1.5px solid #e2cfa8 !important;
-  box-shadow: 0 8px 24px rgba(120, 72, 24, 0.08);
+  background: rgba(255, 252, 245, 0.96) !important;
+  border: 1.5px solid #d6be90 !important;
+  color: #23160f;
 }
 .theme-guofeng h1, .theme-guofeng h2, .theme-guofeng .brand-title {
-  font-family: "Ma Shan Zheng", "KaiTi", "楷体", serif;
+  font-family: "Ma Shan Zheng", "KaiTi", serif;
   letter-spacing: 0.08em;
 }
 
-/* 4. 清新治愈风（默认：父母） */
+/* 4. 清新森林风（默认：父母） */
 .theme-fresh {
-  font-family: "Noto Serif SC", "PingFang SC", "Microsoft YaHei", sans-serif;
-  background-color: #f2fbf7;
+  font-family: "Noto Serif SC", "Microsoft YaHei", sans-serif;
+  color: #0f2922;
+  background-color: #effaf5;
   background-image:
-    radial-gradient(circle at 10% 10%, rgba(52, 211, 153, 0.18), transparent 38%),
-    radial-gradient(circle at 90% 20%, rgba(56, 189, 248, 0.16), transparent 40%),
-    linear-gradient(rgba(16, 185, 129, 0.04) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(16, 185, 129, 0.04) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 28px 28px, 28px 28px;
+    radial-gradient(circle at 10% 10%, rgba(52, 211, 153, 0.2), transparent 40%),
+    radial-gradient(circle at 90% 20%, rgba(56, 189, 248, 0.18), transparent 42%);
+}
+.theme-fresh .card {
+  background: rgba(255, 255, 255, 0.95) !important;
+  border: 1.5px solid #bbf7d0 !important;
 }
 
 /* 5. 元气潮玩风（默认：小伙伴） */
 .theme-pop {
-  font-family: "ZCOOL QingKe HuangYou", "ZCOOL KuaiLe", "Microsoft YaHei", sans-serif;
-  background-color: #faf5ff;
+  font-family: "ZCOOL QingKe HuangYou", "ZCOOL KuaiLe", sans-serif;
+  color: #271542;
+  background-color: #f8f3ff;
   background-image:
-    radial-gradient(circle at 15% 15%, rgba(168, 85, 247, 0.2), transparent 36%),
-    radial-gradient(circle at 85% 80%, rgba(249, 115, 22, 0.2), transparent 38%),
-    radial-gradient(#d8b4fe 1.3px, transparent 1.3px);
-  background-size: 100% 100%, 100% 100%, 22px 22px;
+    radial-gradient(circle at 15% 15%, rgba(168, 85, 247, 0.22), transparent 38%),
+    radial-gradient(circle at 85% 80%, rgba(249, 115, 22, 0.22), transparent 40%);
+}
+.theme-pop .card {
+  background: rgba(255, 255, 255, 0.95) !important;
+  border: 2px solid #e9d5ff !important;
+}
+
+/* 6. 梦幻魔法风（新增：极光紫夜 + 龙藏行书体） */
+.theme-dream {
+  font-family: "ZCOOL XiaoWei", "Noto Serif SC", sans-serif;
+  color: #f5f3ff;
+  background-color: #160c2e;
+  background-image:
+    radial-gradient(circle at 25% 20%, rgba(192, 132, 252, 0.28), transparent 45%),
+    radial-gradient(circle at 80% 75%, rgba(244, 114, 182, 0.22), transparent 45%);
+}
+.theme-dream .card {
+  background: rgba(30, 18, 62, 0.88) !important;
+  border-color: rgba(192, 132, 252, 0.42) !important;
+}
+.theme-dream h1, .theme-dream h2, .theme-dream .brand-title {
+  font-family: "Long Cang", "Ma Shan Zheng", cursive;
+  letter-spacing: 0.08em;
 }
 
 @layer components {
   .card {
-    @apply rounded-3xl bg-white/90 backdrop-blur border border-white shadow-soft;
+    @apply rounded-3xl bg-white/95 backdrop-blur border border-white shadow-soft;
   }
   .btn {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-2xl px-4 py-2 font-semibold transition active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100;
+    @apply inline-flex items-center justify-center gap-1.5 rounded-2xl px-4 py-2.5 font-semibold transition active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100;
   }
   .btn-ghost {
-    @apply btn bg-white/80 text-slate-700 border border-slate-200 hover:bg-slate-50;
+    @apply btn bg-white/90 text-slate-700 border border-slate-200 hover:bg-slate-50;
   }
   .input {
-    @apply w-full rounded-2xl border border-slate-200 bg-white px-3 py-2 outline-none focus:ring-2 focus:ring-sky-300;
+    @apply w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-base outline-none focus:ring-2 focus:ring-sky-300;
   }
   .section-title {
-    @apply flex items-center gap-2 text-lg font-bold text-slate-800;
+    @apply flex items-center gap-2 text-xl font-bold text-slate-800;
   }
   .glow-bar {
     background-image: linear-gradient(90deg, #fbbf24, #f97316, #fbbf24);
@@ -134,48 +168,69 @@ body {
   }
 }
 
-/* 神秘入场动画关键帧 */
-@keyframes portalZoom {
-  0% { opacity: 0; transform: scale(0.72); filter: blur(8px); }
-  35% { opacity: 1; transform: scale(1.03); filter: blur(0); }
-  85% { opacity: 1; transform: scale(1); }
-  100% { opacity: 0; transform: scale(1.08); }
+/* ==================== 动态背景流动关键帧 ==================== */
+@keyframes shipFly {
+  0% { transform: translate(-15vw, 18vh) rotate(-14deg); opacity: 0; }
+  12% { opacity: 0.9; }
+  88% { opacity: 0.9; }
+  100% { transform: translate(115vw, -22vh) rotate(-14deg); opacity: 0; }
 }
-@keyframes ringExpand {
-  0% { transform: scale(0.4); opacity: 0.9; }
-  100% { transform: scale(2.4); opacity: 0; }
+@keyframes leafDrift {
+  0% { transform: translate(-10vw, -10vh) rotate(0deg); opacity: 0; }
+  15% { opacity: 0.72; }
+  50% { transform: translate(45vw, 48vh) rotate(180deg); opacity: 0.65; }
+  85% { opacity: 0.55; }
+  100% { transform: translate(105vw, 105vh) rotate(360deg); opacity: 0; }
 }
-@keyframes scrollOpen {
-  0% { transform: scaleX(0.08); opacity: 0; }
-  50% { transform: scaleX(1.02); opacity: 1; }
-  100% { transform: scaleX(1); opacity: 1; }
+@keyframes cloudFloat {
+  0% { transform: translateX(-20vw); }
+  100% { transform: translateX(118vw); }
 }
-.animate-portal-zoom { animation: portalZoom 2.1s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
-.animate-ring-expand { animation: ringExpand 1.6s ease-out infinite; }
-.animate-scroll-open { animation: scrollOpen 1.1s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+@keyframes fireflyGlow {
+  0%, 100% { transform: translate(0, 0) scale(0.8); opacity: 0.25; }
+  50% { transform: translate(24px, -36px) scale(1.35); opacity: 0.95; }
+}
 
-input[type='range'] {
-  accent-color: #10b981;
+/* ==================== 电影级多镜头入场大片关键帧 ==================== */
+@keyframes cinemaCurtainTop {
+  0%, 72% { height: 11vh; }
+  100% { height: 0; }
 }
+@keyframes cinemaCurtainBottom {
+  0%, 72% { height: 11vh; }
+  100% { height: 0; }
+}
+@keyframes portalStage {
+  0% { opacity: 0; transform: scale(0.55); filter: blur(12px); }
+  22% { opacity: 1; transform: scale(1.06); filter: blur(0); }
+  45% { opacity: 1; transform: scale(1); }
+  78% { opacity: 1; transform: scale(1.03); }
+  100% { opacity: 0; transform: scale(1.22); filter: blur(8px); }
+}
+@keyframes warpBeam {
+  0% { transform: scale(0.2) rotate(0deg); opacity: 0; }
+  30% { opacity: 0.85; }
+  100% { transform: scale(2.8) rotate(180deg); opacity: 0; }
+}
+@keyframes titleReveal {
+  0%, 18% { opacity: 0; transform: translateY(22px); letter-spacing: 0.35em; }
+  45% { opacity: 1; transform: translateY(0); letter-spacing: 0.12em; }
+  85% { opacity: 1; transform: translateY(0); }
+  100% { opacity: 0; transform: translateY(-10px); }
+}
+.animate-cinema-top { animation: cinemaCurtainTop 3.1s ease-in-out forwards; }
+.animate-cinema-bottom { animation: cinemaCurtainBottom 3.1s ease-in-out forwards; }
+.animate-portal-stage { animation: portalStage 3.1s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+.animate-warp-beam { animation: warpBeam 2.2s ease-out infinite; }
+.animate-title-reveal { animation: titleReveal 3.1s ease-out forwards; }
 
+input[type='range'] { accent-color: #10b981; }
 .scrollbar-thin::-webkit-scrollbar { height: 6px; width: 6px; }
 .scrollbar-thin::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
 
 /* 老年关怀模式：超大字号 + 超高对比 + 超大防误触热区 */
-.senior-mode {
-  font-size: 20px;
-}
-.senior-mode .card {
-  border-width: 3px !important;
-  border-color: #ea580c !important;
-}
-.senior-mode .btn,
-.senior-mode button {
-  min-height: 48px;
-}
-.senior-mode .text-xs {
-  font-size: 1rem !important;
-}
-.senior-mode .text-sm {
-  font-size: 1.12rem !important;
-}
+.senior-mode { font-size: 21px; }
+.senior-mode .card { border-width: 3px !important; border-color: #b91c1c !important; }
+.senior-mode .btn, .senior-mode button { min-height: 50px; }
+.senior-mode .text-xs { font-size: 1.05rem !important; }
+.senior-mode .text-sm { font-size: 1.15rem !important; }

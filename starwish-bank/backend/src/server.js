@@ -1344,6 +1344,145 @@ app.post('/api/grandparent/quick-adjust', wrap(async (req, res) => {
   return { ok: true, balance: await balance(), quota: await grandparentQuota() };
 }));
 
+// ---------- v3 创新模块：孩子心愿提案 + 管理员私聊直批 / 家庭群半数投票自动加入心愿计划 ----------
+async function getFamilyVoterCount() {
+  const child = await getUser(CHILD_ID);
+  if (!child || !child.family_id) return 2;
+  const row = await db.get(`SELECT COUNT(*) AS c FROM users WHERE family_id = ? AND role <> 'child'`, [child.family_id]);
+  return Math.max(1, Number(row ? row.c : 2));
+}
+
+async function approveProposalInTx(p, approvedByText, actorUser) {
+  const t = db.now();
+  await db.run('UPDATE gifts SET is_top_wish = 0');
+  const giftId = (await db.run(
+    `INSERT INTO gifts (name, type, cost, icon, image_url, description, stock, is_top_wish, active)
+     VALUES (?,?,?,?,?,?,5,1,1)`,
+    [p.name, p.type, Number(p.suggested_cost), p.icon || '🎁', '', p.reason || `${p.name}（孩子自主提案通过）`]
+  )).lastInsertRowid;
+
+  // 自动加入孩子的当前心愿达成计划
+  const allTasks = await db.all('SELECT id FROM tasks WHERE active = 1 ORDER BY points DESC LIMIT 3');
+  const bal = await balance();
+  const rem = Math.max(0, Number(p.suggested_cost) - bal);
+  const estDays = rem === 0 ? 0 : Math.max(1, Math.ceil(rem / 20));
+  await db.run('UPDATE wish_plans SET active = 0 WHERE child_id = ?', [CHILD_ID]);
+  await db.run(
+    `INSERT INTO wish_plans (child_id, gift_id, gift_name, target_cost, focus_areas, pace, daily_target, estimated_days, recommended_task_ids, motto, active, created_at)
+     VALUES (?,?,?,?,?,?,?,?,?,?,1,?)`,
+    [CHILD_ID, giftId, p.name, Number(p.suggested_cost), JSON.stringify(['学习习惯', '家务劳动', '家庭互动']), 'relaxed', 20, estDays, JSON.stringify(allTasks.map((x) => x.id)), `心愿提案通过啦！冲向「${p.name}」！`, t]
+  );
+
+  await db.run(
+    `UPDATE wish_proposals SET status = 'approved', approved_by = ?, created_gift_id = ?, decided_at = ? WHERE id = ?`,
+    [approvedByText, giftId, t, p.id]
+  );
+  await audit(actorUser, `心愿提案「${p.name}」已通过（${approvedByText}）并加入心愿计划`, 'gift');
+  await pushFamilyBroadcast(actorUser.id, `🎉 喜报！小明的心愿提案【${p.name}】（${p.suggested_cost} 分）已通过「${approvedByText}」，正式上架心愿兑换屋并加入心愿计划！`, 'system');
+  await pushDirectEvent(actorUser.id, CHILD_ID, 'system', `🎉 你的心愿提案【${p.name}】已通过（${approvedByText}），已自动加入你的心愿计划！`);
+  return giftId;
+}
+
+app.get('/api/wish-proposals', wrap(async (req) => {
+  const viewerId = Number(req.header('x-user-id') || 0);
+  const totalVoters = await getFamilyVoterCount();
+  const requiredVotes = Math.max(1, Math.ceil(totalVoters / 2));
+  const list = await db.all(
+    `SELECT p.*, u.name AS child_name, u.avatar AS child_avatar
+     FROM wish_proposals p LEFT JOIN users u ON u.id = p.child_id
+     ORDER BY CASE WHEN p.status = 'pending' THEN 0 ELSE 1 END, p.id DESC`
+  );
+  const out = [];
+  for (const p of list) {
+    const votes = await db.all(
+      `SELECT v.*, u.name AS voter_name, u.avatar AS voter_avatar, u.role AS voter_role
+       FROM wish_proposal_votes v JOIN users u ON u.id = v.voter_id
+       WHERE v.proposal_id = ? ORDER BY v.id ASC`,
+      [p.id]
+    );
+    const agreeCount = votes.filter((v) => v.vote === 'agree').length;
+    const rejectCount = votes.filter((v) => v.vote === 'reject').length;
+    const myVote = votes.find((v) => v.voter_id === viewerId)?.vote || null;
+    out.push({ ...p, votes, agreeCount, rejectCount, totalVoters, requiredVotes, myVote });
+  }
+  return out;
+}));
+
+app.post('/api/wish-proposals', wrap(async (req, res) => {
+  const u = await actor(req, 'child', 'parent', 'admin');
+  const b = req.body || {};
+  const name = str(b.name, '心愿名称', 40);
+  const type = b.type === 'privilege' ? 'privilege' : 'toy';
+  const suggestedCost = intIn(b.suggestedCost ?? 150, '期望积分', 20, 5000);
+  const icon = (b.icon || (type === 'toy' ? '🧸' : '👑')).toString().slice(0, 4);
+  const reason = (b.reason || '我一定会认真完成任务攒积分的！').toString().trim().slice(0, 160);
+
+  const id = await db.transaction(async () => {
+    const t = db.now();
+    const pid = (await db.run(
+      `INSERT INTO wish_proposals (child_id, name, type, suggested_cost, icon, reason, status, created_at)
+       VALUES (?,?,?,?,?,?,'pending',?)`,
+      [CHILD_ID, name, type, suggestedCost, icon, reason, t]
+    )).lastInsertRowid;
+    await audit(u, `提交新心愿提案：${name}（期望 ${suggestedCost} 分）`, 'gift', reason);
+    // 1. 私聊通知管理员
+    const adminUser = await db.get(`SELECT id FROM users WHERE role = 'admin' OR is_family_admin = 1 ORDER BY id LIMIT 1`);
+    if (adminUser && adminUser.id !== u.id) {
+      await pushDirectEvent(u.id, adminUser.id, 'redeem', `✨ ${u.name}向您提交了新心愿申请：【${name}】（期望 ${suggestedCost} 分），理由：“${reason}”。请在心愿提案中审批！`, { giftName: name, cost: suggestedCost });
+    }
+    // 2. 家庭群发起民主投票播报
+    await pushFamilyBroadcast(u.id, `🗳️ ${u.name}在家庭群发起了新心愿投票：【${name}】（期望 ${suggestedCost} 分），理由：“${reason}”。管理员直接通过或家庭成员半数同意即可加入心愿计划！`, 'system');
+    return pid;
+  });
+  res.status(201);
+  return db.get('SELECT * FROM wish_proposals WHERE id = ?', [id]);
+}));
+
+app.post('/api/wish-proposals/:id/vote', wrap(async (req) => {
+  const u = await actor(req, 'parent', 'grandparent', 'admin');
+  const p = await db.get('SELECT * FROM wish_proposals WHERE id = ?', [Number(req.params.id)]);
+  if (!p) throw new HttpError(404, '心愿提案不存在');
+  if (p.status !== 'pending') throw new HttpError(409, '该心愿提案已经结束表决');
+  const vote = (req.body || {}).vote === 'reject' ? 'reject' : 'agree';
+  const comment = ((req.body || {}).comment || (vote === 'agree' ? `${u.name}投了赞成票！` : `${u.name}建议再商量一下`)).toString().slice(0, 100);
+
+  const totalVoters = await getFamilyVoterCount();
+  const requiredVotes = Math.max(1, Math.ceil(totalVoters / 2));
+
+  let autoApproved = false;
+  await db.transaction(async () => {
+    const ex = await db.get('SELECT id FROM wish_proposal_votes WHERE proposal_id = ? AND voter_id = ?', [p.id, u.id]);
+    if (ex) {
+      await db.run('UPDATE wish_proposal_votes SET vote = ?, comment = ?, created_at = ? WHERE id = ?', [vote, comment, db.now(), ex.id]);
+    } else {
+      await db.run('INSERT INTO wish_proposal_votes (proposal_id, voter_id, vote, comment, created_at) VALUES (?,?,?,?,?)', [p.id, u.id, vote, comment, db.now()]);
+    }
+    const agreeCnt = Number((await db.get(`SELECT COUNT(*) AS c FROM wish_proposal_votes WHERE proposal_id = ? AND vote = 'agree'`, [p.id])).c);
+    if (agreeCnt >= requiredVotes) {
+      autoApproved = true;
+      await approveProposalInTx(p, `家庭群半数同意 (${agreeCnt}/${totalVoters} 票)`, u);
+    }
+  });
+  return { ok: true, autoApproved, proposal: await db.get('SELECT * FROM wish_proposals WHERE id = ?', [p.id]) };
+}));
+
+app.post('/api/wish-proposals/:id/admin-decide', wrap(async (req) => {
+  const u = await actor(req, 'admin');
+  const p = await db.get('SELECT * FROM wish_proposals WHERE id = ?', [Number(req.params.id)]);
+  if (!p) throw new HttpError(404, '心愿提案不存在');
+  if (p.status !== 'pending') throw new HttpError(409, '该心愿提案已处理');
+  const action = (req.body || {}).action === 'reject' ? 'reject' : 'approve';
+  await db.transaction(async () => {
+    if (action === 'approve') {
+      await approveProposalInTx(p, `管理员 ${u.name} 直接批准`, u);
+    } else {
+      await db.run(`UPDATE wish_proposals SET status = 'rejected', approved_by = ?, decided_at = ? WHERE id = ?`, [`管理员 ${u.name} 暂缓`, db.now(), p.id]);
+      await pushDirectEvent(u.id, CHILD_ID, 'system', `关于心愿提案【${p.name}】：管理员 ${u.name} 建议先完成当前小目标，下次再申请哦～`);
+    }
+  });
+  return { ok: true, proposal: await db.get('SELECT * FROM wish_proposals WHERE id = ?', [p.id]) };
+}));
+
 app.use('/api', (req, res) => res.status(404).json({ error: '接口不存在' }));
 
 // ---------- 生产环境静态托管前端打包产物（frontend/dist） ----------
