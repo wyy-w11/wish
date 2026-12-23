@@ -1,10 +1,13 @@
 import { useMemo, useState } from 'react';
 import { Gift as GiftIcon, Flame, Star, Trophy, Wallet, Sparkles, Lock, Send, History, ShoppingBag, PackageCheck, Clock } from 'lucide-react';
 import { api, ApiError } from '../api';
-import type { Gift, PointLog, Post, Redemption, Summary } from '../types';
+import type { Gift, PointLog, Post, Redemption, Summary, WishPlan } from '../types';
 import { CATEGORIES, CATEGORY_META } from '../theme';
 import { Card, Empty, Loading, Modal, Progress, SectionTitle, StatPill, celebrate, timeAgo, useApi, useApp } from '../components/common';
 import PostCard from '../components/PostCard';
+import GrowthPlanet from '../components/GrowthPlanet';
+import WishPlannerModal from '../components/WishPlannerModal';
+import { StarBankPanel, GachaAndCoopPanel } from '../components/StarBankAndPlay';
 
 type Filter = 'all' | 'toy' | 'privilege' | 'affordable';
 const FILTERS: { key: Filter; label: string }[] = [
@@ -19,8 +22,11 @@ export default function ChildView() {
   const logs = useApi<PointLog[]>('/logs?limit=12');
   const posts = useApi<Post[]>('/posts');
   const reds = useApi<Redemption[]>('/redemptions');
+  const planRes = useApi<{ plan: WishPlan | null }>('/wish-plans/active');
   const [filter, setFilter] = useState<Filter>('all');
   const [picked, setPicked] = useState<Gift | null>(null);
+  const [plannerOpen, setPlannerOpen] = useState(false);
+  const [plannerGiftId, setPlannerGiftId] = useState<number | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [content, setContent] = useState('');
   const [category, setCategory] = useState(CATEGORIES[0]);
@@ -99,6 +105,19 @@ export default function ChildView() {
         )}
       </div>
 
+      {/* v2 创新亮点：互动成长星球 + 个性化心愿达成计划器 */}
+      <GrowthPlanet
+        summary={s}
+        plan={planRes.data?.plan || null}
+        onOpenPlanner={() => { setPlannerGiftId(s.topWish?.id); setPlannerOpen(true); }}
+      />
+
+      {/* v2 创新亮点：星愿扭蛋盲盒 & 亲子双人协力任务 */}
+      <GachaAndCoopPanel roleMode="child" />
+
+      {/* v2 创新亮点：儿童星愿银行（存钱罐生息 + 全家心愿众筹） */}
+      <StarBankPanel mode="child" />
+
       <div className="grid gap-6 xl:grid-cols-3">
         {/* 心愿商城 */}
         <Card className="xl:col-span-2">
@@ -127,9 +146,18 @@ export default function ChildView() {
                   </div>
                   <Progress value={g.progress ?? 0} className="mt-2 h-2" barClass={g.affordable ? 'bg-gradient-to-r from-emerald-400 to-emerald-500' : 'bg-gradient-to-r from-sky-400 to-amber-400'} />
                   <div className="mt-1 text-xs text-slate-500">{g.affordable ? '积分充足，可以兑换！' : g.stock <= 0 ? '库存不足' : `还差 ${g.cost - s.balance} 分`}</div>
-                  <button onClick={() => setPicked(g)} className={`btn mt-3 w-full ${g.affordable ? 'bg-gradient-to-r from-sky-500 to-amber-400 text-white' : 'bg-slate-100 text-slate-500'}`}>
-                    {g.affordable ? <><GiftIcon className="h-4 w-4" />一键兑换</> : <><Lock className="h-4 w-4" />查看心愿</>}
-                  </button>
+                  <div className="mt-3 flex gap-2">
+                    <button onClick={() => setPicked(g)} className={`btn flex-1 text-xs ${g.affordable ? 'bg-gradient-to-r from-sky-500 to-amber-400 text-white' : 'bg-slate-100 text-slate-500'}`}>
+                      {g.affordable ? <><GiftIcon className="h-4 w-4" />兑换</> : <><Lock className="h-4 w-4" />查看</>}
+                    </button>
+                    <button
+                      onClick={() => { setPlannerGiftId(g.id); setPlannerOpen(true); }}
+                      className="btn bg-sky-50 px-3 text-xs text-sky-700 hover:bg-sky-100"
+                      title="为这个心愿定制攒分计划"
+                    >
+                      🎯 定计划
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -242,6 +270,16 @@ export default function ChildView() {
           </div>
         )}
       </Modal>
+      {/* 个性化心愿达成计划器弹窗 */}
+      {gifts.data && (
+        <WishPlannerModal
+          open={plannerOpen}
+          onClose={() => setPlannerOpen(false)}
+          gifts={gifts.data}
+          balance={s.balance}
+          defaultGiftId={plannerGiftId}
+        />
+      )}
     </div>
   );
 }

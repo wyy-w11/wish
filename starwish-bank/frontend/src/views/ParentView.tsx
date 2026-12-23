@@ -5,6 +5,7 @@ import { api } from '../api';
 import type { CategoryTotal, PointLog, Redemption, Setting, Summary, Task, TrendPoint } from '../types';
 import { CATEGORIES, CATEGORY_META } from '../theme';
 import { Card, Empty, Loading, SectionTitle, celebrate, timeAgo, useApi, useApp } from '../components/common';
+import { StarBankPanel, GachaAndCoopPanel } from '../components/StarBankAndPlay';
 
 const PRAISE = ['太棒了！👍', '进步很大！', '认真负责 💯', '坚持就是胜利', '妈妈为你骄傲 ❤️', '自觉性真强', '继续保持哦', '超出预期 🌟'];
 
@@ -168,6 +169,10 @@ export default function ParentView() {
           </ul>
         </Card>
       </div>
+
+      {/* v2 创新闭环：父母确认亲子协力双倍加分、核销扭蛋奖品与全家心愿众筹 */}
+      <GachaAndCoopPanel roleMode="parent" />
+      <StarBankPanel mode="supporter" />
 
       {/* 数据看板 */}
       <div className="grid gap-6 xl:grid-cols-3">

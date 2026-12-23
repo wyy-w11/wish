@@ -107,11 +107,116 @@ export interface Summary {
   totalEarned: number;
   todayEarned: number;
   totalSpent: number;
+  savingsTotal?: number;
+  crowdfundTotal?: number;
   streak: number;
   level: { level: number; title: string; icon: string; nextTitle: string | null; nextMin: number | null; progress: number };
   topWish: (Gift & { progress: number }) | null;
   badges: Badge[];
   categories: CategoryTotal[];
+}
+
+export interface WishPlan {
+  id: number;
+  child_id: number;
+  gift_id: number;
+  gift_name: string;
+  target_cost: number;
+  focusAreas: string[];
+  pace: 'relaxed' | 'sprint';
+  daily_target: number;
+  estimatedDays: number;
+  motto: string;
+  created_at: string;
+  gift: Gift | null;
+  recommendedTasks: (Task & { doneToday: boolean })[];
+  currentBalance: number;
+  crowdfundTotal: number;
+  remainingPoints: number;
+  todayEarned: number;
+  todayProgress: number;
+  overallProgress: number;
+}
+
+export interface SavingsDeposit {
+  id: number;
+  child_id: number;
+  principal: number;
+  term_days: number;
+  interest_rate: number;
+  expected_interest: number;
+  status: 'active' | 'matured';
+  created_at: string;
+  matures_at: string;
+  settled_at: string | null;
+}
+
+export interface SavingsData {
+  balance: number;
+  activePrincipal: number;
+  totalEarnedInterest: number;
+  deposits: SavingsDeposit[];
+}
+
+export interface CrowdfundRecord {
+  id: number;
+  gift_id: number;
+  supporter_id: number;
+  supporter_name: string;
+  supporter_avatar: string;
+  supporter_role: Role;
+  points: number;
+  message: string;
+  created_at: string;
+}
+
+export interface CrowdfundData {
+  gift: Gift | null;
+  totalBoost: number;
+  balance: number;
+  records: CrowdfundRecord[];
+}
+
+export interface GachaPrize {
+  id: number;
+  name: string;
+  icon: string;
+  rarity: 'common' | 'rare' | 'epic';
+  weight: number;
+  reward_points: number;
+  description: string;
+  active: number;
+}
+
+export interface GachaLog {
+  id: number;
+  prize_name: string;
+  prize_icon: string;
+  rarity: 'common' | 'rare' | 'epic';
+  cost: number;
+  reward_points: number;
+  status: 'pending' | 'fulfilled';
+  created_at: string;
+  fulfilled_at: string | null;
+  fulfilled_by_name?: string | null;
+}
+
+export interface CoopTask {
+  id: number;
+  title: string;
+  description: string;
+  icon: string;
+  base_points: number;
+  double_points: number;
+  partner_role: string;
+  status: 'open' | 'pending_parent' | 'completed';
+  requested_by: number | null;
+  requester_name?: string | null;
+  requested_at: string | null;
+  confirmed_by: number | null;
+  confirmer_name?: string | null;
+  confirmed_at: string | null;
+  note: string;
 }
 
 export interface PointLog {
