@@ -1,9 +1,11 @@
-# 《星愿积分屋（StarWish Bank）》全栈项目报告
+# 《星愿积分屋（StarWish Bank）》全栈项目报告（v4.3 云端升级版）
 
-> **项目定位**：面向家庭场景的儿童成长积分与心愿礼物兑换全栈 Web 应用  
-> **技术栈**：React 18 + TypeScript + Vite + Tailwind CSS + Recharts + Node.js + Express + SQLite（`sql.js`）  
-> **项目目录**：`d:\Desktop\软件\starwish-bank`  
-> **文档用途**：课程大作业结题报告 / 答辩参考手册 / 博客园技术专栏排版稿
+> **在线公网地址**：[https://starwish-bank.onrender.com](https://starwish-bank.onrender.com)  
+> **团队成员**：组长 **翁毓阳**（`wyy-w11`） · 成员 **丁晓帆**（`Ding-coder`）  
+> **最新技术栈**：React 18 + TypeScript + Vite + Tailwind CSS + Recharts + HTML5 Canvas + Node.js + Express + **Supabase PostgreSQL（25 张表）** / SQLite（`sql.js` 本地自动降级） + Render 托管  
+> **配套完整交付**：仓库根目录 [`docs/第四次作业PDF文档/`](../docs/第四次作业PDF文档/) 收录 0–7 号全套课程设计 PDF 文档，[`DEPLOYMENT_SUPABASE_GUIDE.md`](../DEPLOYMENT_SUPABASE_GUIDE.md) 收录云端配置与协作指南。
+
+> **v4.3 增量演进摘要**：在下方初始 11 表本地版基础上，系统已完成云端 Supabase 25 表迁移（新增 `families`、`friendships`、`chat_rooms`、`chat_room_members`、`chat_messages`、`wish_plans`、`savings_deposits`、`wish_crowdfunds`、`gacha_prizes`、`gacha_logs`、`coop_tasks`、`wish_proposals`、`wish_proposal_votes`、`wish_negotiations` 共 14 张表），并上线多孩子独立数据隔离、6 套高对比度视觉主题与全屏特效、成长星球 4 阶都市化与四大建筑 Lv.0–Lv.4 升级平台、60 款星愿仓库亲子均值自动成交协商台、星愿存钱罐生息、全家众筹、幸运扭蛋、亲子协力与语音播报长辈关怀模式。
 
 ---
 
