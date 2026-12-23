@@ -102,10 +102,10 @@ export default function ChildView({ activeTab = 'overview', onNavigate }: { acti
         <>
           <div className="relative overflow-hidden rounded-4xl bg-gradient-to-r from-sky-500 via-sky-400 to-amber-400 p-6 text-white shadow-xl md:p-7">
             <div className="pointer-events-none absolute -right-10 -top-10 h-56 w-56 rounded-full bg-white/20 blur-2xl" />
-            <div className="relative flex flex-col gap-5 lg:flex-row lg:items-center">
-              <div className="flex items-center gap-4">
-                <div className="animate-floaty flex h-20 w-20 items-center justify-center rounded-full border-4 border-white/70 bg-white/30 text-5xl shadow-lg">{user.avatar || s.child.avatar}</div>
-                <div>
+            <div className="relative flex flex-col gap-4">
+              <div className="flex flex-wrap items-center gap-4">
+                <div className="animate-floaty flex h-20 w-20 shrink-0 items-center justify-center rounded-full border-4 border-white/70 bg-white/30 text-5xl shadow-lg">{user.avatar || s.child.avatar}</div>
+                <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <div className="brand-title text-3xl font-extrabold">Hi，{user.name || s.child.name}！</div>
                     <button onClick={openProfile} className="rounded-full bg-white/25 px-2.5 py-1 text-xs font-bold hover:bg-white/35">✏️ 个人介绍与建筑展示</button>
@@ -125,7 +125,7 @@ export default function ChildView({ activeTab = 'overview', onNavigate }: { acti
                   )}
                 </div>
               </div>
-              <div className="grid flex-1 grid-cols-2 gap-3 md:grid-cols-4">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <StatPill icon={<Wallet />} label="可用积分" value={s.balance} />
                 <StatPill icon={<Trophy />} label="累计积分" value={s.totalEarned} />
                 <StatPill icon={<Flame />} label="连续打卡" value={`${s.streak} 天`} />

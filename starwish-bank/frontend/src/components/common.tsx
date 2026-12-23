@@ -127,10 +127,10 @@ export function timeAgo(s: string) {
 export function StatPill({ icon, label, value, className = '' }: { icon: ReactNode; label: string; value: ReactNode; className?: string }) {
   return (
     <div className={`flex items-center gap-3 rounded-2xl bg-white/25 px-4 py-3 backdrop-blur ${className}`}>
-      <div className="text-2xl">{icon}</div>
-      <div>
-        <div className="text-xs opacity-90">{label}</div>
-        <div className="text-2xl font-extrabold leading-tight">{value}</div>
+      <div className="shrink-0 text-2xl">{icon}</div>
+      <div className="min-w-0">
+        <div className="whitespace-nowrap text-xs opacity-90">{label}</div>
+        <div className="whitespace-nowrap text-2xl font-extrabold leading-tight">{value}</div>
       </div>
     </div>
   );
