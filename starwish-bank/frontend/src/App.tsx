@@ -311,7 +311,7 @@ export default function App() {
                 <span className="text-lg">{user.avatar}</span>
                 <span className="text-sm font-bold">{user.name}</span>
               </div>
-              <button onClick={logout} className="btn bg-white/95 px-3 text-xs sm:text-sm text-slate-800 hover:bg-white">
+              <button onClick={logout} className="btn border border-white/35 bg-slate-900/35 px-3 text-xs sm:text-sm text-white hover:bg-slate-900/55">
                 <LogOut className="h-4 w-4" />退出
               </button>
             </div>
@@ -365,7 +365,7 @@ export default function App() {
               const st = VISUAL_STYLES[k];
               const active = visualStyle === k;
               return (
-                <div key={k} className={`rounded-3xl border-2 p-4 transition ${active ? 'border-sky-500 bg-sky-50/70 shadow-md' : 'border-slate-200 bg-white'}`}>
+                <div key={k} className={`rounded-3xl border-2 p-4 transition ${active ? 'border-sky-400 bg-sky-50 shadow-md ring-2 ring-sky-400/30' : 'border-slate-200 bg-white'}`}>
                   <div className={`h-14 rounded-2xl ${st.header} flex items-center justify-between px-3 text-white shadow-inner`}>
                     <span className="text-2xl">{st.introIcon}</span>
                     <span className="rounded-full bg-white/25 px-2.5 py-0.5 text-xs font-bold">{st.badge}</span>

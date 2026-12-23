@@ -62,13 +62,75 @@ body {
   color: #cbd5e1 !important;
 }
 .theme-scifi .bg-white, .theme-dream .bg-white,
+.theme-scifi .bg-white\/95, .theme-dream .bg-white\/95,
+.theme-scifi .bg-white\/90, .theme-dream .bg-white\/90,
+.theme-scifi .bg-white\/85, .theme-dream .bg-white\/85,
+.theme-scifi .bg-white\/80, .theme-dream .bg-white\/80,
 .theme-scifi .bg-slate-50, .theme-dream .bg-slate-50,
 .theme-scifi .bg-sky-50, .theme-dream .bg-sky-50,
+.theme-scifi .bg-sky-50\/70, .theme-dream .bg-sky-50\/70,
 .theme-scifi .bg-amber-50, .theme-dream .bg-amber-50,
 .theme-scifi .bg-emerald-50, .theme-dream .bg-emerald-50,
-.theme-scifi .bg-pink-50, .theme-dream .bg-pink-50 {
+.theme-scifi .bg-pink-50, .theme-dream .bg-pink-50,
+.theme-scifi .bg-violet-50, .theme-dream .bg-violet-50,
+.theme-scifi .bg-indigo-50, .theme-dream .bg-indigo-50,
+.theme-scifi .bg-orange-50, .theme-dream .bg-orange-50,
+.theme-scifi .bg-rose-50, .theme-dream .bg-rose-50,
+.theme-scifi .bg-purple-50, .theme-dream .bg-purple-50,
+.theme-scifi .bg-cyan-50, .theme-dream .bg-cyan-50 {
   background-color: rgba(30, 41, 59, 0.92) !important;
   color: #f1f5f9 !important;
+}
+.theme-scifi .bg-slate-100, .theme-dream .bg-slate-100,
+.theme-scifi .bg-slate-200, .theme-dream .bg-slate-200,
+.theme-scifi .bg-slate-200\/80, .theme-dream .bg-slate-200\/80 {
+  background-color: rgba(51, 65, 85, 0.92) !important;
+  color: #f8fafc !important;
+}
+.theme-scifi .hover\:bg-slate-100:hover, .theme-dream .hover\:bg-slate-100:hover,
+.theme-scifi .hover\:bg-slate-200:hover, .theme-dream .hover\:bg-slate-200:hover,
+.theme-scifi .hover\:bg-slate-50:hover, .theme-dream .hover\:bg-slate-50:hover,
+.theme-scifi .hover\:bg-sky-50:hover, .theme-dream .hover\:bg-sky-50:hover {
+  background-color: rgba(71, 85, 105, 0.95) !important;
+}
+.theme-scifi .btn-ghost, .theme-dream .btn-ghost {
+  background-color: rgba(51, 65, 85, 0.9) !important;
+  color: #f8fafc !important;
+  border-color: rgba(148, 163, 184, 0.38) !important;
+}
+.theme-scifi .border-slate-200, .theme-dream .border-slate-200,
+.theme-scifi .border-slate-100, .theme-dream .border-slate-100,
+.theme-scifi .border-slate-300, .theme-dream .border-slate-300 {
+  border-color: rgba(148, 163, 184, 0.28) !important;
+}
+.theme-scifi .bg-black\/5, .theme-dream .bg-black\/5 {
+  background-color: rgba(255, 255, 255, 0.08) !important;
+}
+.theme-scifi .border-black\/10, .theme-dream .border-black\/10 {
+  border-color: rgba(255, 255, 255, 0.14) !important;
+}
+/* 深色主题下的彩色徽章与浅色渐变统一转为霓虹暗底亮字，杜绝白底白字或暗底暗字 */
+.theme-scifi .bg-amber-100, .theme-dream .bg-amber-100 { background-color: rgba(245, 158, 11, 0.24) !important; color: #fde68a !important; }
+.theme-scifi .bg-sky-100, .theme-dream .bg-sky-100 { background-color: rgba(14, 165, 233, 0.24) !important; color: #7dd3fc !important; }
+.theme-scifi .bg-emerald-100, .theme-dream .bg-emerald-100 { background-color: rgba(16, 185, 129, 0.24) !important; color: #6ee7b7 !important; }
+.theme-scifi .bg-rose-100, .theme-dream .bg-rose-100 { background-color: rgba(244, 63, 94, 0.24) !important; color: #fda4af !important; }
+.theme-scifi .bg-violet-100, .theme-dream .bg-violet-100 { background-color: rgba(139, 92, 246, 0.26) !important; color: #ddd6fe !important; }
+.theme-scifi .bg-orange-100, .theme-dream .bg-orange-100 { background-color: rgba(249, 115, 22, 0.24) !important; color: #fed7aa !important; }
+.theme-scifi .bg-pink-100, .theme-dream .bg-pink-100 { background-color: rgba(236, 72, 153, 0.24) !important; color: #fbcfe8 !important; }
+.theme-scifi .bg-indigo-100, .theme-dream .bg-indigo-100 { background-color: rgba(99, 102, 241, 0.26) !important; color: #c7d2fe !important; }
+.theme-scifi .text-amber-800, .theme-dream .text-amber-800,
+.theme-scifi .text-amber-900, .theme-dream .text-amber-900 { color: #fde68a !important; }
+.theme-scifi .text-sky-700, .theme-dream .text-sky-700 { color: #7dd3fc !important; }
+.theme-scifi .text-emerald-700, .theme-dream .text-emerald-700 { color: #6ee7b7 !important; }
+.theme-scifi .text-violet-700, .theme-dream .text-violet-700 { color: #c4b5fd !important; }
+.theme-scifi .text-orange-700, .theme-dream .text-orange-700 { color: #fdba74 !important; }
+.theme-scifi .text-rose-700, .theme-dream .text-rose-700,
+.theme-scifi .text-rose-600, .theme-dream .text-rose-600 { color: #fda4af !important; }
+.theme-scifi .text-indigo-700, .theme-dream .text-indigo-700 { color: #a5b4fc !important; }
+.theme-scifi .from-violet-100, .theme-dream .from-violet-100,
+.theme-scifi .from-sky-100, .theme-dream .from-sky-100,
+.theme-scifi .from-fuchsia-50, .theme-dream .from-fuchsia-50 {
+  background-image: linear-gradient(135deg, rgba(30, 41, 59, 0.94), rgba(49, 46, 129, 0.78)) !important;
 }
 .theme-scifi .input, .theme-dream .input {
   background-color: rgba(15, 23, 42, 0.96) !important;
