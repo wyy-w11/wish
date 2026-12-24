@@ -45,7 +45,7 @@ export default function WishProposalPanel() {
 
   const isAdmin = user.role === 'admin' || Number(user.is_family_admin) === 1;
   const canVote = user.role !== 'child' && user.role !== 'friend';
-  const canPropose = user.role === 'child' || isAdmin;
+  const canPropose = user.role === 'child';
 
   const submitProposal = async () => {
     if (!name.trim()) return toast('请填写你想要的心愿名称', 'info');

@@ -11,9 +11,37 @@ import { StarBankPanel, GachaAndCoopPanel } from '../components/StarBankAndPlay'
 import WishProposalPanel from '../components/WishProposalPanel';
 import WishWarehousePanel from '../components/WishWarehousePanel';
 
-type Filter = 'all' | 'toy' | 'privilege' | 'affordable';
+type GiftCat = '益智玩具' | '阅读文创' | '美食赏味' | '亲子出游' | '运动户外' | '家庭特权';
+type Filter = 'all' | 'affordable' | GiftCat;
+
+const GIFT_CAT_BADGE: Record<GiftCat, string> = {
+  益智玩具: 'bg-pink-500/90 text-white',
+  阅读文创: 'bg-sky-500/90 text-white',
+  美食赏味: 'bg-amber-500/90 text-white',
+  亲子出游: 'bg-emerald-500/90 text-white',
+  运动户外: 'bg-orange-500/90 text-white',
+  家庭特权: 'bg-violet-500/90 text-white',
+};
+
+function getGiftCategory(g: Gift): GiftCat {
+  const s = `${g.name} ${g.description}`;
+  if (/绘本|画|马克笔|书|故事|文具|百科|手账/.test(s)) return '阅读文创';
+  if (/冰淇淋|肯德基|炸鸡|披萨|美食|蛋糕|奶茶|甜品|零食|大餐|烤肉|小丸子/.test(s)) return '美食赏味';
+  if (/游乐园|电影|海洋馆|萌宠|动物园|海豚|科技馆|博物馆|乐园/.test(s)) return '亲子出游';
+  if (/露营|帐篷|滑板|平衡车|轮滑|自行车|运动|球|泳|登山/.test(s)) return '运动户外';
+  if (/家务|游戏|晚睡|特权|当家|豁免|夸|练习册/.test(s)) return '家庭特权';
+  return g.type === 'toy' ? '益智玩具' : '家庭特权';
+}
+
 const FILTERS: { key: Filter; label: string }[] = [
-  { key: 'all', label: '全部' }, { key: 'toy', label: '🧸 实物玩具' }, { key: 'privilege', label: '👑 愿望特权' }, { key: 'affordable', label: '✅ 可兑换' },
+  { key: 'all', label: '全部' },
+  { key: '益智玩具', label: '🧸 益智玩具' },
+  { key: '阅读文创', label: '📚 阅读文创' },
+  { key: '美食赏味', label: '🍔 美食赏味' },
+  { key: '亲子出游', label: '🎡 亲子出游' },
+  { key: '运动户外', label: '⛺ 运动户外' },
+  { key: '家庭特权', label: '👑 家庭特权' },
+  { key: 'affordable', label: '✅ 可兑换' },
 ];
 const EMOJIS = ['🌟', '📚', '🧹', '🤸', '🌙', '🎨', '💪', '🏆'];
 
@@ -46,7 +74,7 @@ export default function ChildView({ activeTab = 'overview', onNavigate }: { acti
 
   const s = summary.data;
   const list = useMemo(() => (gifts.data || []).filter((g) =>
-    filter === 'all' ? true : filter === 'affordable' ? g.affordable : g.type === filter), [gifts.data, filter]);
+    filter === 'all' ? true : filter === 'affordable' ? g.affordable : getGiftCategory(g) === filter), [gifts.data, filter]);
 
   const redeem = async () => {
     if (!picked) return;
@@ -202,7 +230,10 @@ export default function ChildView({ activeTab = 'overview', onNavigate }: { acti
                       ) : (
                         <div className="flex h-40 items-center justify-center bg-gradient-to-br from-amber-50 to-sky-50 text-6xl">{g.icon}</div>
                       )}
-                      <span className={`absolute right-2 top-2 rounded-full px-2.5 py-0.5 text-[11px] font-semibold shadow ${g.type === 'toy' ? 'bg-pink-500/90 text-white' : 'bg-indigo-500/90 text-white'}`}>{g.type === 'toy' ? '实物玩具' : '搞笑特权'}</span>
+                      {(() => {
+                        const gc = getGiftCategory(g);
+                        return <span className={`absolute right-2 top-2 rounded-full px-2.5 py-0.5 text-[11px] font-semibold shadow ${GIFT_CAT_BADGE[gc]}`}>{gc}</span>;
+                      })()}
                       {FUNNY_PHOTO_CAPTIONS[g.name] && (
                         <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 to-transparent px-2.5 py-1.5 text-[11px] font-bold text-amber-200">
                           {FUNNY_PHOTO_CAPTIONS[g.name]}

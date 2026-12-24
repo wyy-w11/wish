@@ -1,7 +1,7 @@
 export interface CatalogWish {
   id: string;
   name: string;
-  category: '积木玩具' | '科技数码' | '户外运动' | '美食大餐' | '亲子出游' | '搞笑特权';
+  category: '积木玩具' | '科技数码' | '户外运动' | '美食大餐' | '亲子出游' | '家庭特权';
   type: 'toy' | 'privilege';
   refCost: number;
   icon: string;
@@ -9,7 +9,7 @@ export interface CatalogWish {
   desc: string;
 }
 
-export const WAREHOUSE_CATEGORIES = ['全部', '积木玩具', '科技数码', '户外运动', '美食大餐', '亲子出游', '搞笑特权'] as const;
+export const WAREHOUSE_CATEGORIES = ['全部', '积木玩具', '科技数码', '户外运动', '美食大餐', '亲子出游', '家庭特权'] as const;
 
 export const WISH_CATALOG: CatalogWish[] = [
   // 1. 积木玩具 (10)
@@ -72,15 +72,15 @@ export const WISH_CATALOG: CatalogWish[] = [
   { id: 'w49', name: '去萌宠乐园撸猫喂羊驼', category: '亲子出游', type: 'privilege', refCost: 220, icon: '🦙', imageUrl: '/gifts/pet_park.jpg', desc: '软萌小猫、柯尔鸭、羊驼亲密互动！' },
   { id: 'w50', name: '游乐园亲子畅玩通票', category: '亲子出游', type: 'privilege', refCost: 500, icon: '🎡', imageUrl: '/gifts/theme_park.jpg', desc: '摩天轮、过山车、旋转木马玩到闭园' },
 
-  // 6. 搞笑特权 (10)
-  { id: 'w51', name: '免做一次家务躺平卡', category: '搞笑特权', type: 'privilege', refCost: 80, icon: '🛋️', imageUrl: '/gifts/no_chores.jpg', desc: '合法摸鱼！盖毯子喝果汁看爸妈洗碗' },
-  { id: 'w52', name: '“今天我当家”家庭总司令权', category: '搞笑特权', type: 'privilege', refCost: 150, icon: '👑', desc: '决定全家今晚吃什么、看什么、去哪散步！' },
-  { id: 'w53', name: '爸爸扮大马骑脖子逛客厅', category: '搞笑特权', type: 'privilege', refCost: 40, icon: '🐴', desc: '搞笑互动特权：爸爸必须认真配合演戏 5 分钟！' },
-  { id: 'w54', name: '周末晚睡半小时猫头鹰券', category: '搞笑特权', type: 'privilege', refCost: 55, icon: '🦉', desc: '仅限周五/周六晚上，合法晚睡 30 分钟' },
-  { id: 'w55', name: '免吃一道讨厌蔬菜豁免卡', category: '搞笑特权', type: 'privilege', refCost: 60, icon: '🥦', desc: '今天这盘香菜/苦瓜/胡萝卜可以合法跳过一次！' },
-  { id: 'w56', name: '让爸妈各夸我 1 分钟彩虹屁', category: '搞笑特权', type: 'privilege', refCost: 30, icon: '🌈', desc: '不许词穷！爸爸妈妈轮流花式夸奖 60 秒' },
-  { id: 'w57', name: '私人家庭电影院（零食管够）', category: '搞笑特权', type: 'privilege', refCost: 90, icon: '🎬', imageUrl: '/gifts/movie_night.jpg', desc: '关灯拉窗帘，爆米花管够看动画大片' },
-  { id: 'w58', name: '睡前故事加时 20 分钟券', category: '搞笑特权', type: 'privilege', refCost: 45, icon: '📖', imageUrl: '/gifts/books.jpg', desc: '爸爸妈妈声情并茂多讲两章冒险故事！' },
-  { id: 'w59', name: '指定爸妈拍一段搞笑舞蹈视频', category: '搞笑特权', type: 'privilege', refCost: 95, icon: '🕺', desc: '家庭珍藏黑历史：爸妈配合跳一段热门舞！' },
-  { id: 'w60', name: '作业写完免额外练习册 1 次', category: '搞笑特权', type: 'privilege', refCost: 110, icon: '🎉', desc: '校内作业全对的前提下，免除一次家长自加题！' },
+  // 6. 家庭特权 (10)
+  { id: 'w51', name: '免做一次家务躺平卡', category: '家庭特权', type: 'privilege', refCost: 80, icon: '🛋️', imageUrl: '/gifts/no_chores.jpg', desc: '合法摸鱼！盖毯子喝果汁看爸妈洗碗' },
+  { id: 'w52', name: '“今天我当家”家庭总司令权', category: '家庭特权', type: 'privilege', refCost: 150, icon: '👑', desc: '决定全家今晚吃什么、看什么、去哪散步！' },
+  { id: 'w53', name: '爸爸扮大马骑脖子逛客厅', category: '家庭特权', type: 'privilege', refCost: 40, icon: '🐴', desc: '亲子互动特权：爸爸必须认真配合演戏 5 分钟！' },
+  { id: 'w54', name: '周末晚睡半小时猫头鹰券', category: '家庭特权', type: 'privilege', refCost: 55, icon: '🦉', desc: '仅限周五/周六晚上，合法晚睡 30 分钟' },
+  { id: 'w55', name: '免吃一道讨厌蔬菜豁免卡', category: '家庭特权', type: 'privilege', refCost: 60, icon: '🥦', desc: '今天这盘香菜/苦瓜/胡萝卜可以合法跳过一次！' },
+  { id: 'w56', name: '让爸妈各夸我 1 分钟彩虹屁', category: '家庭特权', type: 'privilege', refCost: 30, icon: '🌈', desc: '不许词穷！爸爸妈妈轮流花式夸奖 60 秒' },
+  { id: 'w57', name: '私人家庭电影院（零食管够）', category: '家庭特权', type: 'privilege', refCost: 90, icon: '🎬', imageUrl: '/gifts/movie_night.jpg', desc: '关灯拉窗帘，爆米花管够看动画大片' },
+  { id: 'w58', name: '睡前故事加时 20 分钟券', category: '家庭特权', type: 'privilege', refCost: 45, icon: '📖', imageUrl: '/gifts/books.jpg', desc: '爸爸妈妈声情并茂多讲两章冒险故事！' },
+  { id: 'w59', name: '指定爸妈拍一段趣味舞蹈视频', category: '家庭特权', type: 'privilege', refCost: 95, icon: '🕺', desc: '家庭珍藏回忆：爸妈配合跳一段热门舞！' },
+  { id: 'w60', name: '作业写完免额外练习册 1 次', category: '家庭特权', type: 'privilege', refCost: 110, icon: '🎉', desc: '校内作业全对的前提下，免除一次家长自加题！' },
 ];
