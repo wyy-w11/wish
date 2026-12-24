@@ -3,7 +3,12 @@
 @tailwind utilities;
 
 html {
-  font-size: 17px; /* 整体基准字号调大，阅读更舒适清晰 */
+  font-size: 17.5px; /* 整体基准字号调大，阅读更清晰舒适 */
+}
+@media (min-width: 1280px) {
+  html {
+    font-size: 18.5px; /* 宽屏与投影演示环境进一步放大字号 */
+  }
 }
 html, body, #root {
   min-height: 100%;
