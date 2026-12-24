@@ -358,9 +358,9 @@ export default function App() {
           </main>
         </div>
 
-        {/* 主题风格切换设置弹窗 */}
+        {/* 主题风格切换设置弹窗（9 套主题 3x3 网格） */}
         <Modal open={styleOpen} onClose={() => setStyleOpen(false)} title="🎨 选择你的专属世界风格与字体" wide>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid max-h-[68vh] gap-3 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
             {(Object.keys(VISUAL_STYLES) as VisualStyle[]).map((k) => {
               const st = VISUAL_STYLES[k];
               const active = visualStyle === k;

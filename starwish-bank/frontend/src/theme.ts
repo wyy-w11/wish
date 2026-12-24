@@ -1,6 +1,6 @@
 import type { Role } from './types';
 
-export type VisualStyle = 'kawaii' | 'scifi' | 'guofeng' | 'fresh' | 'pop' | 'dream';
+export type VisualStyle = 'kawaii' | 'scifi' | 'guofeng' | 'fresh' | 'pop' | 'dream' | 'ink' | 'mecha' | 'minimal';
 
 export interface StyleConfig {
   id: VisualStyle;
@@ -118,6 +118,55 @@ export const VISUAL_STYLES: Record<VisualStyle, StyleConfig> = {
     introSub: '萤火虫点亮星愿之门，每一个梦想都拥有魔法',
     introIcon: '🔮',
     isDark: true,
+  },
+  ink: {
+    id: 'ink',
+    name: '水墨丹青风',
+    badge: '🏔️ 山水烟雨',
+    desc: '淡雅宣纸 + 流动水墨远山与飞鸟',
+    cssClass: 'theme-ink',
+    header: 'bg-gradient-to-r from-stone-800 via-zinc-700 to-slate-800 border-b border-stone-400/40',
+    sidebar: 'bg-[#f8f7f3]/95 border-stone-300 text-stone-800',
+    sidebarActive: 'bg-gradient-to-r from-stone-800 to-zinc-700 text-stone-50 shadow-md',
+    accentText: 'text-stone-800',
+    introBg: 'from-stone-900 via-zinc-800 to-stone-700 text-stone-100',
+    introChapter: 'INK WASH · SHANSHUI',
+    introTitle: '水墨丹青 · 静水流深',
+    introSub: '远山如黛，飞鸟掠云，一笔一划绘就成长画卷',
+    introIcon: '🏔️',
+  },
+  mecha: {
+    id: 'mecha',
+    name: '变形金刚风',
+    badge: '🤖 机甲核心',
+    desc: '赛博钛金暗底 + 旋转齿轮与能量矩阵',
+    cssClass: 'theme-mecha',
+    header: 'bg-gradient-to-r from-slate-950 via-blue-950 to-amber-900 border-b-2 border-amber-400/50',
+    sidebar: 'bg-[#0b1220]/94 border-amber-500/35 text-slate-100',
+    sidebarActive: 'bg-gradient-to-r from-amber-500 to-orange-600 text-slate-950 shadow-[0_0_16px_rgba(245,158,11,0.45)]',
+    accentText: 'text-amber-300',
+    introBg: 'from-slate-950 via-blue-950 to-amber-950 text-amber-100',
+    introChapter: 'CYBERTRON CORE · TRANSFORM',
+    introTitle: '机甲变形 · 能量觉醒',
+    introSub: '钛金装甲合体完毕，全速奔赴今日星愿任务！',
+    introIcon: '🤖',
+    isDark: true,
+  },
+  minimal: {
+    id: 'minimal',
+    name: '简约打卡风',
+    badge: '🚝 轻轨手账',
+    desc: '清爽手账格纹 + 城际轻轨穿梭风景',
+    cssClass: 'theme-minimal',
+    header: 'bg-gradient-to-r from-slate-800 via-slate-700 to-sky-700',
+    sidebar: 'bg-white/95 border-slate-200 text-slate-800',
+    sidebarActive: 'bg-slate-900 text-white shadow-sm',
+    accentText: 'text-slate-800',
+    introBg: 'from-slate-800 via-slate-700 to-sky-700 text-white',
+    introChapter: 'DAILY CHECK-IN · FOCUS MODE',
+    introTitle: '简约手账 · 专注打卡',
+    introSub: '城际轻轨准点启程，轻松记录每一个坚持的今天',
+    introIcon: '🚝',
   },
 };
 

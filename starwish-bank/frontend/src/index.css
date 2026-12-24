@@ -12,7 +12,7 @@ body {
   @apply font-sans text-slate-800 antialiased;
 }
 
-/* ==================== 6 套高对比度视觉主题与专属字体 ==================== */
+/* ==================== 9 套高对比度视觉主题与专属字体 ==================== */
 
 /* 1. 可爱软萌风（默认：小明） */
 .theme-kawaii {
@@ -45,97 +45,63 @@ body {
     linear-gradient(90deg, rgba(56, 189, 248, 0.06) 1px, transparent 1px);
   background-size: 100% 100%, 100% 100%, 34px 34px, 34px 34px;
 }
-.theme-scifi .card, .theme-dream .card {
+.theme-scifi .card, .theme-dream .card, .theme-mecha .card {
   background: rgba(15, 23, 42, 0.88) !important;
   border: 1.5px solid rgba(56, 189, 248, 0.36) !important;
   color: #f1f5f9 !important;
   box-shadow: 0 8px 32px rgba(14, 165, 233, 0.16);
 }
-.theme-scifi .section-title, .theme-dream .section-title,
-.theme-scifi .text-slate-800, .theme-dream .text-slate-800,
-.theme-scifi .text-slate-700, .theme-dream .text-slate-700 {
+:is(.theme-scifi, .theme-dream, .theme-mecha) :is(.section-title, .text-slate-800, .text-slate-700) {
   color: #f8fafc !important;
 }
-.theme-scifi .text-slate-600, .theme-dream .text-slate-600,
-.theme-scifi .text-slate-500, .theme-dream .text-slate-500,
-.theme-scifi .text-slate-400, .theme-dream .text-slate-400 {
+:is(.theme-scifi, .theme-dream, .theme-mecha) :is(.text-slate-600, .text-slate-500, .text-slate-400) {
   color: #cbd5e1 !important;
 }
-.theme-scifi .bg-white, .theme-dream .bg-white,
-.theme-scifi .bg-white\/95, .theme-dream .bg-white\/95,
-.theme-scifi .bg-white\/90, .theme-dream .bg-white\/90,
-.theme-scifi .bg-white\/85, .theme-dream .bg-white\/85,
-.theme-scifi .bg-white\/80, .theme-dream .bg-white\/80,
-.theme-scifi .bg-slate-50, .theme-dream .bg-slate-50,
-.theme-scifi .bg-sky-50, .theme-dream .bg-sky-50,
-.theme-scifi .bg-sky-50\/70, .theme-dream .bg-sky-50\/70,
-.theme-scifi .bg-amber-50, .theme-dream .bg-amber-50,
-.theme-scifi .bg-emerald-50, .theme-dream .bg-emerald-50,
-.theme-scifi .bg-pink-50, .theme-dream .bg-pink-50,
-.theme-scifi .bg-violet-50, .theme-dream .bg-violet-50,
-.theme-scifi .bg-indigo-50, .theme-dream .bg-indigo-50,
-.theme-scifi .bg-orange-50, .theme-dream .bg-orange-50,
-.theme-scifi .bg-rose-50, .theme-dream .bg-rose-50,
-.theme-scifi .bg-purple-50, .theme-dream .bg-purple-50,
-.theme-scifi .bg-cyan-50, .theme-dream .bg-cyan-50 {
+:is(.theme-scifi, .theme-dream, .theme-mecha) :is(.bg-white, .bg-white\/95, .bg-white\/90, .bg-white\/85, .bg-white\/80, .bg-slate-50, .bg-sky-50, .bg-sky-50\/70, .bg-amber-50, .bg-emerald-50, .bg-pink-50, .bg-violet-50, .bg-indigo-50, .bg-orange-50, .bg-rose-50, .bg-purple-50, .bg-cyan-50) {
   background-color: rgba(30, 41, 59, 0.92) !important;
   color: #f1f5f9 !important;
 }
-.theme-scifi .bg-slate-100, .theme-dream .bg-slate-100,
-.theme-scifi .bg-slate-200, .theme-dream .bg-slate-200,
-.theme-scifi .bg-slate-200\/80, .theme-dream .bg-slate-200\/80 {
+:is(.theme-scifi, .theme-dream, .theme-mecha) :is(.bg-slate-100, .bg-slate-200, .bg-slate-200\/80) {
   background-color: rgba(51, 65, 85, 0.92) !important;
   color: #f8fafc !important;
 }
-.theme-scifi .hover\:bg-slate-100:hover, .theme-dream .hover\:bg-slate-100:hover,
-.theme-scifi .hover\:bg-slate-200:hover, .theme-dream .hover\:bg-slate-200:hover,
-.theme-scifi .hover\:bg-slate-50:hover, .theme-dream .hover\:bg-slate-50:hover,
-.theme-scifi .hover\:bg-sky-50:hover, .theme-dream .hover\:bg-sky-50:hover {
+:is(.theme-scifi, .theme-dream, .theme-mecha) :is(.hover\:bg-slate-100:hover, .hover\:bg-slate-200:hover, .hover\:bg-slate-50:hover, .hover\:bg-sky-50:hover) {
   background-color: rgba(71, 85, 105, 0.95) !important;
 }
-.theme-scifi .btn-ghost, .theme-dream .btn-ghost {
+:is(.theme-scifi, .theme-dream, .theme-mecha) .btn-ghost {
   background-color: rgba(51, 65, 85, 0.9) !important;
   color: #f8fafc !important;
   border-color: rgba(148, 163, 184, 0.38) !important;
 }
-.theme-scifi .border-slate-200, .theme-dream .border-slate-200,
-.theme-scifi .border-slate-100, .theme-dream .border-slate-100,
-.theme-scifi .border-slate-300, .theme-dream .border-slate-300 {
+:is(.theme-scifi, .theme-dream, .theme-mecha) :is(.border-slate-200, .border-slate-100, .border-slate-300) {
   border-color: rgba(148, 163, 184, 0.28) !important;
 }
-.theme-scifi .bg-black\/5, .theme-dream .bg-black\/5 {
+:is(.theme-scifi, .theme-dream, .theme-mecha) .bg-black\/5 {
   background-color: rgba(255, 255, 255, 0.08) !important;
 }
-.theme-scifi .border-black\/10, .theme-dream .border-black\/10 {
+:is(.theme-scifi, .theme-dream, .theme-mecha) .border-black\/10 {
   border-color: rgba(255, 255, 255, 0.14) !important;
 }
 /* 深色主题下的彩色徽章与浅色渐变统一转为霓虹暗底亮字，杜绝白底白字或暗底暗字 */
-.theme-scifi .bg-amber-100, .theme-dream .bg-amber-100 { background-color: rgba(245, 158, 11, 0.24) !important; color: #fde68a !important; }
-.theme-scifi .bg-sky-100, .theme-dream .bg-sky-100 { background-color: rgba(14, 165, 233, 0.24) !important; color: #7dd3fc !important; }
-.theme-scifi .bg-emerald-100, .theme-dream .bg-emerald-100 { background-color: rgba(16, 185, 129, 0.24) !important; color: #6ee7b7 !important; }
-.theme-scifi .bg-rose-100, .theme-dream .bg-rose-100 { background-color: rgba(244, 63, 94, 0.24) !important; color: #fda4af !important; }
-.theme-scifi .bg-violet-100, .theme-dream .bg-violet-100 { background-color: rgba(139, 92, 246, 0.26) !important; color: #ddd6fe !important; }
-.theme-scifi .bg-orange-100, .theme-dream .bg-orange-100 { background-color: rgba(249, 115, 22, 0.24) !important; color: #fed7aa !important; }
-.theme-scifi .bg-pink-100, .theme-dream .bg-pink-100 { background-color: rgba(236, 72, 153, 0.24) !important; color: #fbcfe8 !important; }
-.theme-scifi .bg-indigo-100, .theme-dream .bg-indigo-100 { background-color: rgba(99, 102, 241, 0.26) !important; color: #c7d2fe !important; }
-.theme-scifi .text-amber-800, .theme-dream .text-amber-800,
-.theme-scifi .text-amber-900, .theme-dream .text-amber-900 { color: #fde68a !important; }
-.theme-scifi .text-sky-700, .theme-dream .text-sky-700 { color: #7dd3fc !important; }
-.theme-scifi .text-emerald-700, .theme-dream .text-emerald-700 { color: #6ee7b7 !important; }
-.theme-scifi .text-violet-700, .theme-dream .text-violet-700 { color: #c4b5fd !important; }
-.theme-scifi .text-orange-700, .theme-dream .text-orange-700 { color: #fdba74 !important; }
-.theme-scifi .text-rose-700, .theme-dream .text-rose-700,
-.theme-scifi .text-rose-600, .theme-dream .text-rose-600 { color: #fda4af !important; }
-.theme-scifi .text-indigo-700, .theme-dream .text-indigo-700 { color: #a5b4fc !important; }
-.theme-scifi .from-violet-100, .theme-dream .from-violet-100,
-.theme-scifi .from-sky-100, .theme-dream .from-sky-100,
-.theme-scifi .from-sky-50, .theme-dream .from-sky-50,
-.theme-scifi .from-fuchsia-50, .theme-dream .from-fuchsia-50,
-.theme-scifi .from-amber-50, .theme-dream .from-amber-50,
-.theme-scifi .from-emerald-50, .theme-dream .from-emerald-50 {
+:is(.theme-scifi, .theme-dream, .theme-mecha) .bg-amber-100 { background-color: rgba(245, 158, 11, 0.24) !important; color: #fde68a !important; }
+:is(.theme-scifi, .theme-dream, .theme-mecha) .bg-sky-100 { background-color: rgba(14, 165, 233, 0.24) !important; color: #7dd3fc !important; }
+:is(.theme-scifi, .theme-dream, .theme-mecha) .bg-emerald-100 { background-color: rgba(16, 185, 129, 0.24) !important; color: #6ee7b7 !important; }
+:is(.theme-scifi, .theme-dream, .theme-mecha) .bg-rose-100 { background-color: rgba(244, 63, 94, 0.24) !important; color: #fda4af !important; }
+:is(.theme-scifi, .theme-dream, .theme-mecha) .bg-violet-100 { background-color: rgba(139, 92, 246, 0.26) !important; color: #ddd6fe !important; }
+:is(.theme-scifi, .theme-dream, .theme-mecha) .bg-orange-100 { background-color: rgba(249, 115, 22, 0.24) !important; color: #fed7aa !important; }
+:is(.theme-scifi, .theme-dream, .theme-mecha) .bg-pink-100 { background-color: rgba(236, 72, 153, 0.24) !important; color: #fbcfe8 !important; }
+:is(.theme-scifi, .theme-dream, .theme-mecha) .bg-indigo-100 { background-color: rgba(99, 102, 241, 0.26) !important; color: #c7d2fe !important; }
+:is(.theme-scifi, .theme-dream, .theme-mecha) :is(.text-amber-800, .text-amber-900) { color: #fde68a !important; }
+:is(.theme-scifi, .theme-dream, .theme-mecha) .text-sky-700 { color: #7dd3fc !important; }
+:is(.theme-scifi, .theme-dream, .theme-mecha) .text-emerald-700 { color: #6ee7b7 !important; }
+:is(.theme-scifi, .theme-dream, .theme-mecha) .text-violet-700 { color: #c4b5fd !important; }
+:is(.theme-scifi, .theme-dream, .theme-mecha) .text-orange-700 { color: #fdba74 !important; }
+:is(.theme-scifi, .theme-dream, .theme-mecha) :is(.text-rose-700, .text-rose-600) { color: #fda4af !important; }
+:is(.theme-scifi, .theme-dream, .theme-mecha) .text-indigo-700 { color: #a5b4fc !important; }
+:is(.theme-scifi, .theme-dream, .theme-mecha) :is(.from-violet-100, .from-sky-100, .from-sky-50, .from-fuchsia-50, .from-amber-50, .from-emerald-50) {
   background-image: linear-gradient(135deg, rgba(15, 23, 42, 0.94), rgba(30, 41, 59, 0.92)) !important;
 }
-.theme-scifi .input, .theme-dream .input {
+:is(.theme-scifi, .theme-dream, .theme-mecha) .input {
   background-color: rgba(15, 23, 42, 0.96) !important;
   border-color: rgba(56, 189, 248, 0.45) !important;
   color: #ffffff !important;
@@ -208,6 +174,63 @@ body {
 .theme-dream h1, .theme-dream h2, .theme-dream .brand-title {
   font-family: "Long Cang", "Ma Shan Zheng", cursive;
   letter-spacing: 0.08em;
+}
+
+/* 7. 水墨丹青风（淡雅宣纸 + 远山飞鸟） */
+.theme-ink {
+  font-family: "Noto Serif SC", "ZCOOL XiaoWei", "SimSun", serif;
+  color: #1c1917;
+  background-color: #f5f4ef;
+  background-image:
+    radial-gradient(circle at 18% 22%, rgba(120, 113, 108, 0.11), transparent 44%),
+    radial-gradient(circle at 82% 76%, rgba(87, 83, 78, 0.10), transparent 46%);
+}
+.theme-ink .card {
+  background: rgba(255, 255, 253, 0.96) !important;
+  border: 1.5px solid #d6d3d1 !important;
+  color: #1c1917;
+}
+.theme-ink h1, .theme-ink h2, .theme-ink .brand-title {
+  font-family: "Ma Shan Zheng", "KaiTi", serif;
+  letter-spacing: 0.1em;
+}
+
+/* 8. 变形金刚机甲风（赛博钛金暗蓝 + 旋转齿轮 + 琥珀核心） */
+.theme-mecha {
+  font-family: "ZCOOL QingKe HuangYou", "Orbitron", "Microsoft YaHei", sans-serif;
+  color: #f1f5f9;
+  background-color: #070d19;
+  background-image:
+    radial-gradient(circle at 18% 18%, rgba(245, 158, 11, 0.16), transparent 40%),
+    radial-gradient(circle at 82% 82%, rgba(37, 99, 235, 0.22), transparent 45%),
+    linear-gradient(rgba(245, 158, 11, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(56, 189, 248, 0.05) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 40px 40px, 40px 40px;
+}
+.theme-mecha .card {
+  background: rgba(12, 20, 36, 0.90) !important;
+  border: 1.5px solid rgba(245, 158, 11, 0.36) !important;
+  box-shadow: 0 8px 28px rgba(245, 158, 11, 0.12);
+}
+.theme-mecha h1, .theme-mecha h2, .theme-mecha .brand-title {
+  font-family: "Orbitron", "ZCOOL QingKe HuangYou", sans-serif;
+  letter-spacing: 0.06em;
+}
+
+/* 9. 简约打卡奖励风（清爽手账格纹 + 城际轻轨） */
+.theme-minimal {
+  font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+  color: #0f172a;
+  background-color: #fafaf9;
+  background-image:
+    linear-gradient(rgba(148, 163, 184, 0.12) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(148, 163, 184, 0.12) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+.theme-minimal .card {
+  background: rgba(255, 255, 255, 0.97) !important;
+  border: 1.5px solid #e2e8f0 !important;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.05);
 }
 
 @layer components {
