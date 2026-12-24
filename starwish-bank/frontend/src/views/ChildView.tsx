@@ -25,9 +25,9 @@ const GIFT_CAT_BADGE: Record<GiftCat, string> = {
 
 function getGiftCategory(g: Gift): GiftCat {
   const s = `${g.name} ${g.description}`;
-  if (/绘本|画|马克笔|书|故事|文具|百科|手账/.test(s)) return '阅读文创';
-  if (/冰淇淋|肯德基|炸鸡|披萨|美食|蛋糕|奶茶|甜品|零食|大餐|烤肉|小丸子/.test(s)) return '美食赏味';
   if (/游乐园|电影|海洋馆|萌宠|动物园|海豚|科技馆|博物馆|乐园/.test(s)) return '亲子出游';
+  if (/绘本|绘画|马克笔|书|故事|文具|百科|手账/.test(s)) return '阅读文创';
+  if (/冰淇淋|肯德基|炸鸡|披萨|美食|蛋糕|奶茶|甜品|零食|大餐|烤肉|小丸子/.test(s)) return '美食赏味';
   if (/露营|帐篷|滑板|平衡车|轮滑|自行车|运动|球|泳|登山/.test(s)) return '运动户外';
   if (/家务|游戏|晚睡|特权|当家|豁免|夸|练习册/.test(s)) return '家庭特权';
   return g.type === 'toy' ? '益智玩具' : '家庭特权';
