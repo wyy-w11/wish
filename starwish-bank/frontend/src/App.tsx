@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Home, KeyRound, LogIn, LogOut, MessageCircle, Shield, UserPlus, Glasses,
   Palette, Search, Sparkles, Menu, X, Compass, ShoppingBag, PiggyBank, Dices, BookOpen,
-  ClipboardCheck, CheckSquare, BarChart3, Heart, Users, Settings
+  ClipboardCheck, CheckSquare, BarChart3, Heart, Users, Settings, QrCode, RefreshCw
 } from 'lucide-react';
 import { api, setApiUser } from './api';
 import type { Role, User } from './types';
@@ -72,6 +72,8 @@ export default function App() {
   const [friendOpen, setFriendOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [styleOpen, setStyleOpen] = useState(false);
+  const [qrOpen, setQrOpen] = useState(false);
+  const [liveSync, setLiveSync] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [adminMode, setAdminMode] = useState(false);
   const [pendingFriends, setPendingFriends] = useState(0);
@@ -86,6 +88,12 @@ export default function App() {
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3800);
   }, []);
   const refresh = useCallback(() => setRefreshKey((k) => k + 1), []);
+
+  useEffect(() => {
+    if (!liveSync || !user) return;
+    const id = setInterval(() => setRefreshKey((k) => k + 1), 6000);
+    return () => clearInterval(id);
+  }, [liveSync, user]);
 
   const loadSession = useCallback(async (uid: number) => {
     setApiUser(uid);
@@ -287,6 +295,20 @@ export default function App() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <button onClick={() => setQrOpen(true)} className="btn bg-white/20 px-3 text-xs sm:text-sm text-white hover:bg-white/30" title="答辩现场手机扫码同屏体验">
+                <QrCode className="h-4 w-4" />扫码同屏
+              </button>
+              <button
+                onClick={() => {
+                  const next = !liveSync;
+                  setLiveSync(next);
+                  toast(next ? '🔄 已开启大屏实时同步（每 6 秒自动刷新云端数据）' : '已关闭自动实时同步', 'info');
+                }}
+                className={`btn px-3 text-xs sm:text-sm ${liveSync ? 'bg-emerald-400 text-slate-900 shadow' : 'bg-white/20 text-white hover:bg-white/30'}`}
+                title="开启后每 6 秒自动同步最新云端数据"
+              >
+                <RefreshCw className={`h-4 w-4 ${liveSync ? 'animate-spin' : ''}`} />{liveSync ? '同步中' : '实时同步'}
+              </button>
               <button onClick={() => setStyleOpen(true)} className="btn bg-white/20 px-3 text-xs sm:text-sm text-white hover:bg-white/30">
                 <Palette className="h-4 w-4" />换风格
               </button>
@@ -383,6 +405,24 @@ export default function App() {
                 </div>
               );
             })}
+          </div>
+        </Modal>
+
+        <Modal open={qrOpen} onClose={() => setQrOpen(false)} title="📱 手机扫码同屏体验（云端实时同步）">
+          <div className="space-y-4 text-center">
+            <div className="mx-auto inline-block rounded-3xl border-4 border-sky-100 bg-white p-4 shadow-md">
+              <img
+                src={`https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(window.location.origin.startsWith('http://localhost') ? 'https://starwish-bank.onrender.com' : window.location.origin)}`}
+                alt="扫码体验二维码"
+                className="h-52 w-52"
+              />
+            </div>
+            <div className="text-sm font-bold text-slate-800">用手机微信/浏览器扫码，即可实时加入云端体验！</div>
+            <div className="rounded-2xl bg-sky-50 p-3 text-xs text-slate-600 space-y-1">
+              <div>公网地址：<b className="text-sky-700">https://starwish-bank.onrender.com</b></div>
+              <div>演示账号：<code>xiaoming</code> / <code>mama</code> / <code>nainai</code> / <code>admin</code>（统一密码 <code>1234</code>）</div>
+              <div className="text-emerald-700 font-semibold">💡 建议同时打开顶部「🔄 实时同步」，手机端点赞/助力/打分后大屏 6 秒内自动刷新！</div>
+            </div>
           </div>
         </Modal>
 

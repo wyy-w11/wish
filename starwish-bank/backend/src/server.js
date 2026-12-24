@@ -951,6 +951,15 @@ app.put('/api/settings', wrap(async (req) => {
     await db.run('UPDATE settings SET value = ?, updated_at = ? WHERE key = ?', [v, db.now(), 'family_name']);
     changes.push(`家庭名称 = ${v}`);
   }
+  if (b.auto_approve_threshold !== undefined) {
+    const v = intIn(b.auto_approve_threshold, '任务免审核积分阈值', 0, 30);
+    await db.run(
+      `INSERT INTO settings (key, value, label, updated_at) VALUES ('auto_approve_threshold', ?, '孩子主动打卡免审核最高分值（≤此分值秒入账）', ?)
+       ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      [String(v), db.now()]
+    );
+    changes.push(`任务免审核阈值 = ≤${v} 分`);
+  }
   if (!changes.length) throw new HttpError(400, '没有可更新的参数');
   await audit(u, `修改系统规则：${changes.join('；')}`, 'config');
   return db.all('SELECT * FROM settings ORDER BY key');
@@ -1647,6 +1656,172 @@ app.post('/api/negotiations/:id/accept', wrap(async (req) => {
   });
   return { ok: true, finalCost: agreedPrice };
 }));
+
+// ---------- v3 创新模块 5：孩子主动任务打卡（低分免审秒入账 / 高分进父母待办审核） ----------
+app.get('/api/checkins', wrap(async () => {
+  const threshold = Number(await setting('auto_approve_threshold', '6'));
+  const items = await db.all(
+    `SELECT c.*, u.name AS reviewer_name, t.icon AS task_icon
+     FROM task_checkins c
+     LEFT JOIN users u ON u.id = c.reviewed_by
+     LEFT JOIN tasks t ON t.id = c.task_id
+     WHERE c.child_id = ?
+     ORDER BY CASE WHEN c.status = 'pending' THEN 0 ELSE 1 END, c.id DESC
+     LIMIT 30`,
+    [CHILD_ID]
+  );
+  return { autoApproveThreshold: threshold, items };
+}));
+
+app.post('/api/checkins', wrap(async (req, res) => {
+  const u = await actor(req, 'child', 'admin');
+  const b = req.body || {};
+  const task = await db.get('SELECT * FROM tasks WHERE id = ? AND active = 1', [Number(b.taskId)]);
+  if (!task) throw new HttpError(404, '任务不存在或已停用');
+  const note = (b.note || `我完成了「${task.name}」！`).toString().trim().slice(0, 160);
+  const threshold = Number(await setting('auto_approve_threshold', '6'));
+  const isAuto = Number(task.points) <= threshold;
+
+  const checkin = await db.transaction(async () => {
+    const t = db.now();
+    const id = (await db.run(
+      `INSERT INTO task_checkins (child_id, task_id, task_name, category, points, note, status, review_comment, created_at, reviewed_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?)`,
+      [
+        CHILD_ID, task.id, task.name, task.category, task.points, note,
+        isAuto ? 'auto_approved' : 'pending',
+        isAuto ? `≤${threshold}分日常小任务，系统自动信任通过` : null,
+        t, isAuto ? t : null,
+      ]
+    )).lastInsertRowid;
+
+    if (isAuto) {
+      await db.run(
+        `INSERT INTO point_logs (child_id, delta, type, category, task_id, description, comment, operator_id, created_at)
+         VALUES (?,?,?,?,?,?,?,?,?)`,
+        [CHILD_ID, task.points, 'task', task.category, task.id, `自主打卡(免审)：${task.name}`, note, u.id, t]
+      );
+      await audit(u, `自主打卡免审秒入账 +${task.points} 分：${task.name}`, 'checkin', note);
+    } else {
+      await audit(u, `提交高分任务打卡待审（+${task.points} 分）：${task.name}`, 'checkin', note);
+    }
+    return db.get('SELECT * FROM task_checkins WHERE id = ?', [id]);
+  });
+
+  res.status(201);
+  return { checkin, autoApproved: isAuto, threshold, balance: await balance() };
+}));
+
+app.post('/api/checkins/:id/review', wrap(async (req) => {
+  const u = await actor(req, 'parent', 'admin');
+  const item = await db.get('SELECT * FROM task_checkins WHERE id = ?', [Number(req.params.id)]);
+  if (!item) throw new HttpError(404, '打卡记录不存在');
+  if (item.status !== 'pending') throw new HttpError(409, '该打卡记录已处理');
+  const b = req.body || {};
+  const action = b.action === 'reject' ? 'reject' : 'approve';
+  const comment = (b.comment || (action === 'approve' ? '表现很棒，审核通过！' : '再认真检查一下哦，加油！')).toString().trim().slice(0, 120);
+
+  await db.transaction(async () => {
+    const t = db.now();
+    await db.run(
+      `UPDATE task_checkins SET status = ?, reviewed_by = ?, review_comment = ?, reviewed_at = ? WHERE id = ?`,
+      [action === 'approve' ? 'approved' : 'rejected', u.id, comment, t, item.id]
+    );
+    if (action === 'approve') {
+      await db.run(
+        `INSERT INTO point_logs (child_id, delta, type, category, task_id, description, comment, operator_id, created_at)
+         VALUES (?,?,?,?,?,?,?,?,?)`,
+        [CHILD_ID, item.points, 'task', item.category, item.task_id, `打卡审核通过：${item.task_name}`, comment, u.id, t]
+      );
+      await audit(u, `审核通过打卡「${item.task_name}」（+${item.points} 分）`, 'checkin', comment);
+      await pushDirectEvent(u.id, CHILD_ID, 'score', `${u.name}通过了你的打卡「${item.task_name}」，入账 +${item.points} 分！`, { taskName: item.task_name, points: item.points, comment });
+    } else {
+      await audit(u, `退回打卡「${item.task_name}」并鼓励`, 'checkin', comment);
+    }
+  });
+  return { item: await db.get('SELECT * FROM task_checkins WHERE id = ?', [item.id]), balance: await balance() };
+}));
+
+// ---------- v3 创新模块 6：五维成长诊断 + 家庭经济健康度仪表盘 + CSV 账单导出 ----------
+app.get('/api/analytics/economy', wrap(async () => {
+  const bal = await balance();
+  const earned = await totalEarned();
+  const spent = Number((await db.get(`SELECT COALESCE(-SUM(delta),0) AS s FROM point_logs WHERE child_id = ? AND delta < 0`, [CHILD_ID])).s);
+  const savingsActive = Number((await db.get(`SELECT COALESCE(SUM(principal),0) AS s FROM savings_deposits WHERE child_id = ? AND status = 'active'`, [CHILD_ID])).s);
+  const crowdfundTotal = Number((await db.get(`SELECT COALESCE(SUM(points),0) AS s FROM wish_crowdfunds WHERE child_id = ?`, [CHILD_ID])).s);
+  const coopCompleted = Number((await db.get(`SELECT COUNT(*) AS c FROM coop_tasks WHERE status = 'completed'`)).c);
+  const coopPoints = Number((await db.get(`SELECT COALESCE(SUM(double_points),0) AS s FROM coop_tasks WHERE status = 'completed'`)).s);
+  const weekEarned = Number((await db.get(
+    `SELECT COALESCE(SUM(delta),0) AS s FROM point_logs WHERE child_id = ? AND delta > 0 AND created_at >= ?`,
+    [CHILD_ID, db.fmt(new Date(Date.now() - 7 * 864e5))]
+  )).s);
+  const pendingCheckins = Number((await db.get(`SELECT COUNT(*) AS c FROM task_checkins WHERE child_id = ? AND status = 'pending'`, [CHILD_ID])).c);
+
+  const cats = await categoryTotals();
+  const radar = [
+    ...cats.map((c) => ({ subject: c.category, score: Math.min(100, Math.round((c.points / 150) * 100)), raw: c.points })),
+    { subject: '亲子互动', score: Math.min(100, Math.round(((coopPoints + crowdfundTotal) / 100) * 100)), raw: coopPoints + crowdfundTotal },
+  ];
+  const sortedCats = [...cats].sort((a, b) => b.points - a.points);
+  const strongest = sortedCats[0];
+  const weakest = sortedCats[sortedCats.length - 1];
+
+  const redeemRate = earned > 0 ? Math.round((spent / earned) * 100) : 0;
+  const savingsRate = (bal + savingsActive) > 0 ? Math.round((savingsActive / (bal + savingsActive)) * 100) : 0;
+  const liquidRatio = earned > 0 ? Math.round((bal / earned) * 100) : 0;
+  let healthStatus = '健康平衡';
+  let healthLevel = 'good';
+  let economyAdvice = '积分发行、储蓄与心愿消耗处于健康区间，激励动力充足！';
+  if (liquidRatio > 72) {
+    healthStatus = '轻度通胀预警';
+    healthLevel = 'warn';
+    economyAdvice = '孩子账户滞留积分偏高，建议上架新心愿或引导存入星愿存钱罐以防激励钝化。';
+  } else if (bal < 30 && savingsActive === 0) {
+    healthStatus = '余额偏紧';
+    healthLevel = 'tight';
+    economyAdvice = '可用积分较少，建议父母安排一次亲子双倍协力任务提振积极性。';
+  }
+
+  const diagnosis = `本周累计获得 +${weekEarned} 星愿分！在四维习惯中，「${strongest?.category}」表现最亮眼（累计 ${strongest?.points} 分），「${weakest?.category}」还有较大提升空间（累计 ${weakest?.points} 分）。建议下周优先安排 1~2 项「${weakest?.category}」小任务，并保持储蓄习惯！`;
+
+  return {
+    balance: bal,
+    totalEarned: earned,
+    totalSpent: spent,
+    savingsActive,
+    crowdfundTotal,
+    coopCompleted,
+    weekEarned,
+    pendingCheckins,
+    redeemRate,
+    savingsRate,
+    liquidRatio,
+    healthStatus,
+    healthLevel,
+    economyAdvice,
+    radar,
+    diagnosis,
+    strongestCategory: strongest?.category || '学习习惯',
+    weakestCategory: weakest?.category || '早睡早起',
+  };
+}));
+
+app.get('/api/export/logs.csv', async (req, res, next) => {
+  try {
+    const rows = await db.all(
+      `SELECT l.id, l.created_at, l.type, l.category, l.description, l.delta, l.comment, u.name AS operator_name
+       FROM point_logs l LEFT JOIN users u ON u.id = l.operator_id
+       WHERE l.child_id = ? ORDER BY l.created_at DESC, l.id DESC`,
+      [CHILD_ID]
+    );
+    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const header = ['序号', '时间', '类型', '分类', '事项说明', '积分变动', '评语备注', '操作人'];
+    const lines = [header.join(','), ...rows.map((r) => [r.id, r.created_at, r.type, r.category, r.description, r.delta, r.comment, r.operator_name].map(esc).join(','))];
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="starwish-point-logs.csv"');
+    res.send('\uFEFF' + lines.join('\r\n'));
+  } catch (e) { next(e); }
+});
 
 app.use('/api', (req, res) => res.status(404).json({ error: '接口不存在' }));
 

@@ -8,6 +8,8 @@ import { Card, Empty, Loading, SectionTitle, celebrate, timeAgo, useApi, useApp 
 import { StarBankPanel, GachaAndCoopPanel } from '../components/StarBankAndPlay';
 import WishProposalPanel from '../components/WishProposalPanel';
 import WishWarehousePanel from '../components/WishWarehousePanel';
+import TaskCheckinPanel from '../components/TaskCheckinPanel';
+import GrowthReportCard from '../components/GrowthReportCard';
 
 const PRAISE = ['太棒了！👍', '进步很大！', '认真负责 💯', '坚持就是胜利', '妈妈为你骄傲 ❤️', '自觉性真强', '继续保持哦', '超出预期 🌟'];
 
@@ -176,6 +178,7 @@ export default function ParentView({ activeTab = 'score' }: { activeTab?: string
 
       {activeTab === 'review' && (
         <div className="space-y-6">
+          <TaskCheckinPanel roleMode="parent" />
           <WishWarehousePanel mode="negotiationsOnly" />
           <WishProposalPanel />
           <GachaAndCoopPanel roleMode="parent" />
@@ -185,6 +188,8 @@ export default function ParentView({ activeTab = 'score' }: { activeTab?: string
 
       {/* 数据看板 */}
       {activeTab === 'stats' && (
+      <div className="space-y-6">
+      <GrowthReportCard childName={s?.child.name || '小明'} />
       <div className="grid gap-6 xl:grid-cols-3">
         <Card className="xl:col-span-2">
           <SectionTitle icon={<LineIcon className="text-emerald-500" />} title="近 14 天积分趋势" />
@@ -238,6 +243,7 @@ export default function ParentView({ activeTab = 'score' }: { activeTab?: string
             )}
           </div>
         </Card>
+      </div>
       </div>
       )}
     </div>

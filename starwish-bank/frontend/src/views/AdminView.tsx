@@ -6,6 +6,7 @@ import { CATEGORIES, CATEGORY_META, ROLE_LABEL } from '../theme';
 import { Card, Empty, Loading, Modal, SectionTitle, useApi, useApp } from '../components/common';
 import WishProposalPanel from '../components/WishProposalPanel';
 import WishWarehousePanel from '../components/WishWarehousePanel';
+import EconomyPanel from '../components/EconomyPanel';
 
 type Tab = 'tasks' | 'gifts' | 'settings' | 'audit';
 const TABS: { key: Tab; label: string; icon: ReactNode }[] = [
@@ -41,6 +42,7 @@ export default function AdminView() {
           </div>
         ))}
       </div>
+      <EconomyPanel />
       <WishWarehousePanel mode="negotiationsOnly" />
       <WishProposalPanel />
       <div className="flex flex-wrap gap-2">
@@ -195,6 +197,7 @@ function SettingsAdmin() {
       await api.put('/settings', {
         grandparent_daily_bonus_limit: Number(val('grandparent_daily_bonus_limit')),
         parent_max_task_points: Number(val('parent_max_task_points')),
+        auto_approve_threshold: Number(val('auto_approve_threshold') || 6),
         family_name: val('family_name'),
       });
       toast('系统规则已保存，立即生效', 'success');

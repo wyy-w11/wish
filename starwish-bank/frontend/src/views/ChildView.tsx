@@ -10,6 +10,8 @@ import WishPlannerModal from '../components/WishPlannerModal';
 import { StarBankPanel, GachaAndCoopPanel } from '../components/StarBankAndPlay';
 import WishProposalPanel from '../components/WishProposalPanel';
 import WishWarehousePanel from '../components/WishWarehousePanel';
+import TaskCheckinPanel from '../components/TaskCheckinPanel';
+import GrowthReportCard from '../components/GrowthReportCard';
 
 type GiftCat = '益智玩具' | '阅读文创' | '美食赏味' | '亲子出游' | '运动户外' | '家庭特权';
 type Filter = 'all' | 'affordable' | GiftCat;
@@ -199,6 +201,8 @@ export default function ChildView({ activeTab = 'overview', onNavigate }: { acti
             plan={planRes.data?.plan || null}
             onOpenPlanner={() => { setPlannerGiftId(s.topWish?.id); setPlannerOpen(true); }}
           />
+          <TaskCheckinPanel roleMode="child" />
+          <GrowthReportCard childName={s.child.name} />
         </>
       )}
 
