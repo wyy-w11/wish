@@ -3,12 +3,20 @@
 @tailwind utilities;
 
 html {
-  font-size: 17.5px; /* 整体基准字号调大，阅读更清晰舒适 */
+  font-size: 14.5px; /* 手机窄屏自动保持精致舒适字号 */
+}
+@media (min-width: 640px) {
+  html {
+    font-size: 16.5px;
+  }
 }
 @media (min-width: 1280px) {
   html {
-    font-size: 18.5px; /* 宽屏与投影演示环境进一步放大字号 */
+    font-size: 18.5px; /* 电脑宽屏与投影演示环境保持大字号清晰展示 */
   }
+}
+html.mobile-mode {
+  font-size: 14px !important; /* 手动开启手机模式时统一紧凑字号 */
 }
 html, body, #root {
   min-height: 100%;

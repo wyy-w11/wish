@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Home, KeyRound, LogIn, LogOut, MessageCircle, Shield, UserPlus, Glasses,
   Palette, Search, Sparkles, Menu, X, Compass, ShoppingBag, PiggyBank, Dices, BookOpen,
-  ClipboardCheck, CheckSquare, BarChart3, Heart, Users, Settings, QrCode, RefreshCw
+  ClipboardCheck, CheckSquare, BarChart3, Heart, Users, Settings, QrCode, RefreshCw, Smartphone, Monitor
 } from 'lucide-react';
 import { api, setApiUser } from './api';
 import type { Role, User } from './types';
@@ -74,6 +74,7 @@ export default function App() {
   const [styleOpen, setStyleOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
   const [liveSync, setLiveSync] = useState(false);
+  const [mobileMode, setMobileMode] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [adminMode, setAdminMode] = useState(false);
   const [pendingFriends, setPendingFriends] = useState(0);
@@ -94,6 +95,11 @@ export default function App() {
     const id = setInterval(() => setRefreshKey((k) => k + 1), 6000);
     return () => clearInterval(id);
   }, [liveSync, user]);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('mobile-mode', mobileMode);
+    return () => document.documentElement.classList.remove('mobile-mode');
+  }, [mobileMode]);
 
   const loadSession = useCallback(async (uid: number) => {
     setApiUser(uid);
@@ -262,7 +268,27 @@ export default function App() {
 
       {/* 底部快捷工具区 */}
       <div className="space-y-2 border-t border-black/10 pt-3">
-        <button onClick={() => setStyleOpen(true)} className="flex w-full items-center justify-between rounded-2xl bg-black/5 px-3.5 py-2.5 text-xs font-bold hover:bg-black/10">
+        <div className="grid grid-cols-2 gap-1.5">
+          <button onClick={() => { setQrOpen(true); setMobileNavOpen(false); }} className="flex items-center justify-center gap-1.5 rounded-2xl bg-black/5 px-2.5 py-2 text-xs font-bold hover:bg-black/10">
+            <QrCode className="h-3.5 w-3.5" />扫码同屏
+          </button>
+          <button onClick={() => { setFamilyOpen(true); setMobileNavOpen(false); }} className="flex items-center justify-center gap-1.5 rounded-2xl bg-black/5 px-2.5 py-2 text-xs font-bold hover:bg-black/10">
+            <Home className="h-3.5 w-3.5" />家庭管理
+          </button>
+          <button onClick={() => { setChatOpen(true); setMobileNavOpen(false); }} className="flex items-center justify-center gap-1.5 rounded-2xl bg-black/5 px-2.5 py-2 text-xs font-bold hover:bg-black/10">
+            <MessageCircle className="h-3.5 w-3.5" />私聊/群聊
+          </button>
+          {(user.role === 'child' || user.role === 'friend') && !isSenior ? (
+            <button onClick={() => { setFriendOpen(true); setMobileNavOpen(false); }} className="flex items-center justify-center gap-1.5 rounded-2xl bg-black/5 px-2.5 py-2 text-xs font-bold hover:bg-black/10">
+              <UserPlus className="h-3.5 w-3.5" />加好友{pendingFriends > 0 ? `(${pendingFriends})` : ''}
+            </button>
+          ) : (
+            <button onClick={() => { setLiveSync(!liveSync); setMobileNavOpen(false); }} className="flex items-center justify-center gap-1.5 rounded-2xl bg-black/5 px-2.5 py-2 text-xs font-bold hover:bg-black/10">
+              <RefreshCw className="h-3.5 w-3.5" />{liveSync ? '同步中' : '实时同步'}
+            </button>
+          )}
+        </div>
+        <button onClick={() => { setStyleOpen(true); setMobileNavOpen(false); }} className="flex w-full items-center justify-between rounded-2xl bg-black/5 px-3.5 py-2.5 text-xs font-bold hover:bg-black/10">
           <span className="flex items-center gap-2"><Palette className="h-4 w-4" />主题风格</span>
           <span>{styleCfg.badge}</span>
         </button>
@@ -282,73 +308,91 @@ export default function App() {
         <AnimatedBackdrop styleId={visualStyle} />
         {/* 顶部栏 */}
         <header className={`sticky top-0 z-40 ${styleCfg.header} text-white shadow-lg transition-all duration-500`}>
-          <div className="mx-auto flex max-w-[1620px] items-center justify-between gap-3 px-4 py-3">
-            <div className="flex items-center gap-2.5">
-              <button onClick={() => setMobileNavOpen(!mobileNavOpen)} className="rounded-xl bg-white/20 p-2 lg:hidden">
+          <div className={`mx-auto flex items-center justify-between gap-2 px-3 py-2.5 sm:px-4 sm:py-3 ${mobileMode ? 'max-w-[480px]' : 'max-w-[1620px]'}`}>
+            <div className="flex min-w-0 items-center gap-2">
+              <button onClick={() => setMobileNavOpen(!mobileNavOpen)} className={`shrink-0 rounded-xl bg-white/20 p-2 ${mobileMode ? '' : 'lg:hidden'}`}>
                 {mobileNavOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
               </button>
-              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-white/25 text-2xl shadow-inner">{styleCfg.introIcon}</div>
-              <div>
-                <div className="brand-title text-xl font-extrabold leading-tight">星愿积分屋</div>
-                <div className="text-[11px] tracking-wider opacity-90">ID: {user.uid_code} · {user.relation || roleTheme.label} · {styleCfg.name}</div>
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-white/25 text-xl shadow-inner sm:h-10 sm:w-10 sm:text-2xl">{styleCfg.introIcon}</div>
+              <div className="min-w-0">
+                <div className="brand-title truncate text-base font-extrabold leading-tight sm:text-xl">星愿积分屋</div>
+                <div className="truncate text-[10px] tracking-wide opacity-90 sm:text-[11px]">ID: {user.uid_code} · {user.relation || roleTheme.label}</div>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <button onClick={() => setQrOpen(true)} className="btn bg-white/20 px-3 text-xs sm:text-sm text-white hover:bg-white/30" title="答辩现场手机扫码同屏体验">
-                <QrCode className="h-4 w-4" />扫码同屏
-              </button>
+            <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 sm:gap-2">
               <button
                 onClick={() => {
-                  const next = !liveSync;
-                  setLiveSync(next);
-                  toast(next ? '🔄 已开启大屏实时同步（每 6 秒自动刷新云端数据）' : '已关闭自动实时同步', 'info');
+                  const next = !mobileMode;
+                  setMobileMode(next);
+                  setMobileNavOpen(false);
+                  toast(next ? '📱 已切换为手机精简模式（底部导航 + 紧凑排版）' : '💻 已切换回电脑宽屏模式', 'info');
                 }}
-                className={`btn px-3 text-xs sm:text-sm ${liveSync ? 'bg-emerald-400 text-slate-900 shadow' : 'bg-white/20 text-white hover:bg-white/30'}`}
-                title="开启后每 6 秒自动同步最新云端数据"
+                className={`btn px-2.5 py-1.5 text-xs sm:px-3 sm:text-sm ${mobileMode ? 'bg-amber-300 text-slate-900 shadow' : 'bg-white/20 text-white hover:bg-white/30'}`}
+                title="切换电脑模式 / 手机精简模式"
               >
-                <RefreshCw className={`h-4 w-4 ${liveSync ? 'animate-spin' : ''}`} />{liveSync ? '同步中' : '实时同步'}
+                {mobileMode ? <><Monitor className="h-4 w-4" />电脑模式</> : <><Smartphone className="h-4 w-4" />手机模式</>}
               </button>
-              <button onClick={() => setStyleOpen(true)} className="btn bg-white/20 px-3 text-xs sm:text-sm text-white hover:bg-white/30">
-                <Palette className="h-4 w-4" />换风格
-              </button>
-              <button onClick={() => setFamilyOpen(true)} className="btn bg-white/20 px-3 text-xs sm:text-sm text-white hover:bg-white/30">
-                <Home className="h-4 w-4" />家庭{user.family_id ? '' : '(未绑)'}
-              </button>
-              {(user.role === 'child' || user.role === 'friend') && !isSenior && (
-                <button onClick={() => setFriendOpen(true)} className="btn relative bg-white/20 px-3 text-xs sm:text-sm text-white hover:bg-white/30">
-                  <UserPlus className="h-4 w-4" />加好友
-                  {pendingFriends > 0 && <span className="ml-1 rounded-full bg-rose-500 px-1.5 text-[10px] font-bold">{pendingFriends}</span>}
-                </button>
+              {!mobileMode && (
+                <>
+                  <button onClick={() => setQrOpen(true)} className="btn hidden bg-white/20 px-3 text-xs sm:inline-flex sm:text-sm text-white hover:bg-white/30" title="答辩现场手机扫码同屏体验">
+                    <QrCode className="h-4 w-4" />扫码同屏
+                  </button>
+                  <button
+                    onClick={() => {
+                      const next = !liveSync;
+                      setLiveSync(next);
+                      toast(next ? '🔄 已开启大屏实时同步（每 6 秒自动刷新云端数据）' : '已关闭自动实时同步', 'info');
+                    }}
+                    className={`btn hidden px-3 text-xs sm:inline-flex sm:text-sm ${liveSync ? 'bg-emerald-400 text-slate-900 shadow' : 'bg-white/20 text-white hover:bg-white/30'}`}
+                    title="开启后每 6 秒自动同步最新云端数据"
+                  >
+                    <RefreshCw className={`h-4 w-4 ${liveSync ? 'animate-spin' : ''}`} />{liveSync ? '同步中' : '实时同步'}
+                  </button>
+                  <button onClick={() => setStyleOpen(true)} className="btn hidden bg-white/20 px-3 text-xs md:inline-flex sm:text-sm text-white hover:bg-white/30">
+                    <Palette className="h-4 w-4" />换风格
+                  </button>
+                  <button onClick={() => setFamilyOpen(true)} className="btn hidden bg-white/20 px-3 text-xs md:inline-flex sm:text-sm text-white hover:bg-white/30">
+                    <Home className="h-4 w-4" />家庭{user.family_id ? '' : '(未绑)'}
+                  </button>
+                  {(user.role === 'child' || user.role === 'friend') && !isSenior && (
+                    <button onClick={() => setFriendOpen(true)} className="btn relative hidden bg-white/20 px-3 text-xs lg:inline-flex sm:text-sm text-white hover:bg-white/30">
+                      <UserPlus className="h-4 w-4" />加好友
+                      {pendingFriends > 0 && <span className="ml-1 rounded-full bg-rose-500 px-1.5 text-[10px] font-bold">{pendingFriends}</span>}
+                    </button>
+                  )}
+                  <button onClick={() => setChatOpen(true)} className="btn bg-white/20 px-2.5 py-1.5 text-xs sm:px-3 sm:text-sm text-white hover:bg-white/30">
+                    <MessageCircle className="h-4 w-4" /><span className="hidden sm:inline">私聊/群聊</span>
+                  </button>
+                  {isFamilyAdmin && user.role !== 'admin' && (
+                    <button onClick={() => setAdminMode(!adminMode)} className={`btn px-2.5 py-1.5 text-xs sm:px-3 sm:text-sm ${adminMode ? 'bg-amber-300 text-slate-900' : 'bg-white/20 text-white hover:bg-white/30'}`}>
+                      <Shield className="h-4 w-4" /><span className="hidden sm:inline">{adminMode ? '返回视角' : '管理后台'}</span>
+                    </button>
+                  )}
+                  <div className="hidden items-center gap-1.5 rounded-2xl bg-white/20 px-3 py-1.5 xl:flex">
+                    <span className="text-lg">{user.avatar}</span>
+                    <span className="text-sm font-bold">{user.name}</span>
+                  </div>
+                </>
               )}
-              <button onClick={() => setChatOpen(true)} className="btn bg-white/20 px-3 text-xs sm:text-sm text-white hover:bg-white/30">
-                <MessageCircle className="h-4 w-4" />私聊/群聊
-              </button>
-              {isFamilyAdmin && user.role !== 'admin' && (
-                <button onClick={() => setAdminMode(!adminMode)} className={`btn px-3 text-xs sm:text-sm ${adminMode ? 'bg-amber-300 text-slate-900' : 'bg-white/20 text-white hover:bg-white/30'}`}>
-                  <Shield className="h-4 w-4" />{adminMode ? '返回视角' : '管理后台'}
-                </button>
-              )}
-              <div className="hidden items-center gap-1.5 rounded-2xl bg-white/20 px-3 py-1.5 sm:flex">
-                <span className="text-lg">{user.avatar}</span>
-                <span className="text-sm font-bold">{user.name}</span>
-              </div>
-              <button onClick={logout} className="btn border border-white/35 bg-slate-900/35 px-3 text-xs sm:text-sm text-white hover:bg-slate-900/55">
-                <LogOut className="h-4 w-4" />退出
+              <button onClick={logout} className="btn border border-white/35 bg-slate-900/35 px-2.5 py-1.5 text-xs sm:px-3 sm:text-sm text-white hover:bg-slate-900/55">
+                <LogOut className="h-4 w-4" /><span className="hidden sm:inline">退出</span>
               </button>
             </div>
           </div>
         </header>
 
         {/* 主体：左侧分层导航栏 + 右侧分页工作区 */}
-        <div className="relative z-10 mx-auto flex max-w-[1620px]">
-          <aside className={`sticky top-[64px] hidden h-[calc(100vh-64px)] w-64 shrink-0 border-r backdrop-blur-md lg:block ${styleCfg.sidebar}`}>
-            {sidebarContent}
-          </aside>
+        <div className={`relative z-10 mx-auto flex ${mobileMode ? 'max-w-[480px] pb-20' : 'max-w-[1620px]'}`}>
+          {!mobileMode && (
+            <aside className={`sticky top-[64px] hidden h-[calc(100vh-64px)] w-64 shrink-0 border-r backdrop-blur-md lg:block ${styleCfg.sidebar}`}>
+              {sidebarContent}
+            </aside>
+          )}
 
           {/* 移动端抽屉 */}
           {mobileNavOpen && (
-            <div className="fixed inset-0 z-50 flex lg:hidden">
+            <div className={`fixed inset-0 z-50 flex ${mobileMode ? '' : 'lg:hidden'}`}>
               <div className={`h-full w-72 border-r shadow-2xl backdrop-blur-xl ${styleCfg.sidebar}`}>
                 {sidebarContent}
               </div>
@@ -356,7 +400,7 @@ export default function App() {
             </div>
           )}
 
-          <main className="min-w-0 flex-1 px-4 py-6 lg:px-8">
+          <main className={`min-w-0 flex-1 ${mobileMode ? 'px-3 py-4' : 'px-3 py-4 sm:px-4 sm:py-6 lg:px-8'}`}>
             {!user.family_id && user.role !== 'friend' && (
               <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
                 <span>🏡 你已完成注册（专属 6 位 ID：<b>{user.uid_code}</b>），请先创建家庭或输入邀请码绑定家庭关系！</span>
@@ -379,6 +423,27 @@ export default function App() {
             </div>
           </main>
         </div>
+
+        {/* 手机模式专属底部导航栏（单手大拇指一键切换） */}
+        {mobileMode && navItems.length > 1 && (
+          <nav className={`fixed bottom-0 left-0 right-0 z-40 border-t backdrop-blur-xl ${styleCfg.sidebar}`}>
+            <div className="mx-auto flex max-w-[480px] items-center justify-around px-1 py-1.5">
+              {navItems.slice(0, 5).map((item) => {
+                const active = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    onClick={() => setActiveTab(item.id)}
+                    className={`flex flex-1 flex-col items-center gap-0.5 rounded-xl py-1 text-[10px] font-bold transition ${active ? styleCfg.accentText + ' bg-black/5' : 'opacity-70'}`}
+                  >
+                    {item.icon}
+                    <span className="truncate max-w-[64px]">{item.label.slice(0, 4)}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </nav>
+        )}
 
         {/* 主题风格切换设置弹窗（9 套主题 3x3 网格） */}
         <Modal open={styleOpen} onClose={() => setStyleOpen(false)} title="🎨 选择你的专属世界风格与字体" wide>
