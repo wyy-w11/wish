@@ -1159,6 +1159,195 @@ app.post('/api/bank/savings/:id/settle', wrap(async (req) => {
   return { ok: true, totalBack, balance: await balance() };
 }));
 
+app.post('/api/bank/savings/:id/early-withdraw', wrap(async (req) => {
+  const u = await actor(req, 'child', 'parent', 'admin');
+  const dep = await db.get('SELECT * FROM savings_deposits WHERE id = ?', [Number(req.params.id)]);
+  if (!dep) throw new HttpError(404, '存单不存在');
+  if (dep.status === 'matured') throw new HttpError(409, '该笔存款已结清');
+  const principal = Number(dep.principal);
+  const penalty = principal >= 20 ? 2 : 0;
+  const back = Math.max(1, principal - penalty);
+  await db.transaction(async () => {
+    const t = db.now();
+    await db.run(`UPDATE savings_deposits SET status = 'matured', expected_interest = 0, settled_at = ? WHERE id = ?`, [t, dep.id]);
+    await db.run(
+      `INSERT INTO point_logs (child_id, delta, type, category, description, comment, operator_id, created_at)
+       VALUES (?,?,?,?,?,?,?,?)`,
+      [CHILD_ID, back, 'adjust', '星愿储蓄', `存单提前支取（本金 ${principal}，0 息，手续费 -${penalty}）`, '未到期提前取出不计定期利息，记住契约精神哦！', u.id, t]
+    );
+    await audit(u, `提前支取存单 #${dep.id}：退回 ${back} 分（扣违约手续费 ${penalty} 分，无利息）`, 'bank');
+  });
+  return { ok: true, back, penalty, balance: await balance() };
+}));
+
+async function ensureDefaultFunds() {
+  const cnt = Number((await db.get('SELECT COUNT(*) AS c FROM bank_funds')).c);
+  if (cnt === 0) {
+    const t = db.now();
+    await db.run(
+      `INSERT INTO bank_funds (code, name, icon, risk_level, description, nav, history_json, updated_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`,
+      ['BOND', '稳健国债宝', '🌱', '低风险 · 稳健型', '模拟国债与货币基金，波动极小（日涨跌 -1%~+3%），适合稳健理财启蒙', 1.06, JSON.stringify([{ day: 'D-6', nav: 1.0 }, { day: 'D-5', nav: 1.01 }, { day: 'D-4', nav: 1.02 }, { day: 'D-3', nav: 1.02 }, { day: 'D-2', nav: 1.04 }, { day: 'D-1', nav: 1.05 }, { day: '今日', nav: 1.06 }]), t]
+    );
+    await db.run(
+      `INSERT INTO bank_funds (code, name, icon, risk_level, description, nav, history_json, updated_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`,
+      ['TECH', '未来科技探索基金', '🚀', '中风险 · 成长型', '模拟科创股票基金，可能大涨也可能回调（日涨跌 -8%~+12%），学习分散风险', 1.14, JSON.stringify([{ day: 'D-6', nav: 1.0 }, { day: 'D-5', nav: 1.05 }, { day: 'D-4', nav: 0.99 }, { day: 'D-3', nav: 1.07 }, { day: 'D-2', nav: 1.04 }, { day: 'D-1', nav: 1.1 }, { day: '今日', nav: 1.14 }]), t]
+    );
+  }
+}
+
+app.get('/api/bank/overview', wrap(async () => {
+  await ensureDefaultFunds();
+  const bal = await balance();
+  const deposits = await db.all('SELECT * FROM savings_deposits WHERE child_id = ? ORDER BY status ASC, id DESC', [CHILD_ID]);
+  const activePrincipal = deposits.filter((d) => d.status === 'active').reduce((s, d) => s + Number(d.principal), 0);
+  const totalEarnedInterest = deposits.filter((d) => d.status === 'matured').reduce((s, d) => s + Number(d.expected_interest), 0);
+  const rawFunds = await db.all('SELECT * FROM bank_funds ORDER BY code ASC');
+  const holdings = await db.all('SELECT * FROM bank_holdings WHERE child_id = ?', [CHILD_ID]);
+  const hMap = Object.fromEntries(holdings.map((h) => [h.fund_code, h]));
+
+  let fundMarketValue = 0;
+  let fundCost = 0;
+  const funds = rawFunds.map((f) => {
+    let history = [];
+    try { history = JSON.parse(f.history_json || '[]'); } catch (_) {}
+    const h = hMap[f.code];
+    const units = h ? Number(h.units) : 0;
+    const costPoints = h ? Number(h.cost_points) : 0;
+    const marketValue = units > 0 ? Math.round(units * Number(f.nav)) : 0;
+    const profit = marketValue - costPoints;
+    fundMarketValue += marketValue;
+    fundCost += costPoints;
+    return {
+      code: f.code,
+      name: f.name,
+      icon: f.icon,
+      risk_level: f.risk_level,
+      description: f.description,
+      nav: Number(Number(f.nav).toFixed(3)),
+      history,
+      holding: { units: Number(units.toFixed(2)), costPoints, marketValue, profit },
+    };
+  });
+
+  const charityLogs = await db.all('SELECT * FROM bank_charity WHERE child_id = ? ORDER BY id DESC LIMIT 20', [CHILD_ID]);
+  const charityTotal = charityLogs.reduce((s, c) => s + Number(c.points), 0);
+
+  return {
+    balance: bal,
+    activePrincipal,
+    totalEarnedInterest,
+    deposits,
+    funds,
+    fundMarketValue,
+    fundCost,
+    fundProfit: fundMarketValue - fundCost,
+    charityTotal,
+    charityLogs,
+    totalNetWorth: bal + activePrincipal + fundMarketValue,
+  };
+}));
+
+app.post('/api/bank/funds/buy', wrap(async (req, res) => {
+  await ensureDefaultFunds();
+  const u = await actor(req, 'child', 'parent', 'admin');
+  const b = req.body || {};
+  const fund = await db.get('SELECT * FROM bank_funds WHERE code = ?', [String(b.code || '')]);
+  if (!fund) throw new HttpError(404, '基金产品不存在');
+  const points = intIn(b.points, '申购积分', 10, 2000);
+  const bal = await balance();
+  if (bal < points) throw new HttpError(400, `活期余额不足（当前 ${bal} 分）`);
+  const addUnits = points / Number(fund.nav);
+  await db.transaction(async () => {
+    const t = db.now();
+    await db.run(
+      `INSERT INTO point_logs (child_id, delta, type, category, description, comment, operator_id, created_at)
+       VALUES (?,?,?,?,?,?,?,?)`,
+      [CHILD_ID, -points, 'adjust', '星愿基金', `申购「${fund.name}」${points} 分`, `成交净值 ${Number(fund.nav).toFixed(2)}`, u.id, t]
+    );
+    const old = await db.get('SELECT * FROM bank_holdings WHERE child_id = ? AND fund_code = ?', [CHILD_ID, fund.code]);
+    if (old) {
+      await db.run(
+        'UPDATE bank_holdings SET units = ?, cost_points = ?, updated_at = ? WHERE id = ?',
+        [Number(old.units) + addUnits, Number(old.cost_points) + points, t, old.id]
+      );
+    } else {
+      await db.run(
+        'INSERT INTO bank_holdings (child_id, fund_code, units, cost_points, updated_at) VALUES (?,?,?,?,?)',
+        [CHILD_ID, fund.code, addUnits, points, t]
+      );
+    }
+    await audit(u, `申购模拟基金「${fund.name}」${points} 分（净值 ${Number(fund.nav).toFixed(2)}）`, 'bank');
+  });
+  res.status(201);
+  return { ok: true, balance: await balance() };
+}));
+
+app.post('/api/bank/funds/sell', wrap(async (req) => {
+  await ensureDefaultFunds();
+  const u = await actor(req, 'child', 'parent', 'admin');
+  const b = req.body || {};
+  const fund = await db.get('SELECT * FROM bank_funds WHERE code = ?', [String(b.code || '')]);
+  if (!fund) throw new HttpError(404, '基金产品不存在');
+  const h = await db.get('SELECT * FROM bank_holdings WHERE child_id = ? AND fund_code = ?', [CHILD_ID, fund.code]);
+  if (!h || Number(h.units) <= 0.001) throw new HttpError(400, '当前未持有该基金份额');
+  const proceeds = Math.max(1, Math.round(Number(h.units) * Number(fund.nav)));
+  const profit = proceeds - Number(h.cost_points);
+  await db.transaction(async () => {
+    const t = db.now();
+    await db.run('UPDATE bank_holdings SET units = 0, cost_points = 0, updated_at = ? WHERE id = ?', [t, h.id]);
+    await db.run(
+      `INSERT INTO point_logs (child_id, delta, type, category, description, comment, operator_id, created_at)
+       VALUES (?,?,?,?,?,?,?,?)`,
+      [CHILD_ID, proceeds, 'adjust', '星愿基金', `赎回「${fund.name}」到账 ${proceeds} 分`, `本次投资${profit >= 0 ? '盈利 +' : '亏损 '}${profit} 分`, u.id, t]
+    );
+    await audit(u, `赎回模拟基金「${fund.name}」：收回 ${proceeds} 分（盈亏 ${profit >= 0 ? '+' : ''}${profit}）`, 'bank');
+  });
+  return { ok: true, proceeds, profit, balance: await balance() };
+}));
+
+app.post('/api/bank/funds/next-day', wrap(async (req) => {
+  await ensureDefaultFunds();
+  await actor(req);
+  const funds = await db.all('SELECT * FROM bank_funds ORDER BY code ASC');
+  const changes = [];
+  for (const f of funds) {
+    const deltaPct = f.code === 'BOND'
+      ? (-0.008 + Math.random() * 0.034)
+      : (-0.075 + Math.random() * 0.19);
+    const nextNav = Math.max(0.55, Number((Number(f.nav) * (1 + deltaPct)).toFixed(3)));
+    let hist = [];
+    try { hist = JSON.parse(f.history_json || '[]'); } catch (_) {}
+    const nextSeq = hist.length + 1;
+    const updatedHist = [...hist.slice(-6).map((x, idx) => ({ day: `T-${6 - idx}`, nav: x.nav })), { day: '今日', nav: nextNav }];
+    await db.run('UPDATE bank_funds SET nav = ?, history_json = ?, updated_at = ? WHERE code = ?', [nextNav, JSON.stringify(updatedHist), db.now(), f.code]);
+    changes.push({ code: f.code, name: f.name, pct: Math.round(deltaPct * 1000) / 10, nav: nextNav, seq: nextSeq });
+  }
+  return { ok: true, changes };
+}));
+
+app.post('/api/bank/charity', wrap(async (req, res) => {
+  const u = await actor(req, 'child', 'parent', 'admin');
+  const b = req.body || {};
+  const targetName = str(b.targetName || '给爷爷奶奶买水果基金', '公益目标', 40);
+  const points = intIn(b.points, '捐赠积分', 5, 500);
+  const bal = await balance();
+  if (bal < points) throw new HttpError(400, `活期余额不足（当前 ${bal} 分）`);
+  const message = (b.message || `${u.name}向家庭爱心公益罐捐出 ${points} 分，学会分享与感恩！`).toString().trim().slice(0, 120);
+  await db.transaction(async () => {
+    const t = db.now();
+    await db.run(
+      `INSERT INTO point_logs (child_id, delta, type, category, description, comment, operator_id, created_at)
+       VALUES (?,?,?,?,?,?,?,?)`,
+      [CHILD_ID, -points, 'redeem', '爱心公益', `家庭爱心罐：${targetName}`, message, u.id, t]
+    );
+    await db.run('INSERT INTO bank_charity (child_id, target_name, points, message, created_at) VALUES (?,?,?,?,?)', [CHILD_ID, targetName, points, message, t]);
+    await audit(u, `向家庭爱心公益罐「${targetName}」捐赠 ${points} 分`, 'bank', message);
+    await pushFamilyBroadcast(u.id, `❤️ ${u.name}向家庭爱心公益罐【${targetName}】捐出 ${points} 星愿分：“${message}”`, 'system');
+  });
+  res.status(201);
+  return { ok: true, balance: await balance() };
+}));
+
 app.get('/api/crowdfund', wrap(async (req) => {
   let giftId = Number(req.query.giftId || 0);
   let gift = giftId ? await db.get('SELECT * FROM gifts WHERE id = ?', [giftId]) : null;

@@ -282,7 +282,7 @@ export default function App() {
         <AnimatedBackdrop styleId={visualStyle} />
         {/* 顶部栏 */}
         <header className={`sticky top-0 z-40 ${styleCfg.header} text-white shadow-lg transition-all duration-500`}>
-          <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-3 px-4 py-3">
+          <div className="mx-auto flex max-w-[1620px] items-center justify-between gap-3 px-4 py-3">
             <div className="flex items-center gap-2.5">
               <button onClick={() => setMobileNavOpen(!mobileNavOpen)} className="rounded-xl bg-white/20 p-2 lg:hidden">
                 {mobileNavOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
@@ -341,7 +341,7 @@ export default function App() {
         </header>
 
         {/* 主体：左侧分层导航栏 + 右侧分页工作区 */}
-        <div className="relative z-10 mx-auto flex max-w-[1440px]">
+        <div className="relative z-10 mx-auto flex max-w-[1620px]">
           <aside className={`sticky top-[64px] hidden h-[calc(100vh-64px)] w-64 shrink-0 border-r backdrop-blur-md lg:block ${styleCfg.sidebar}`}>
             {sidebarContent}
           </aside>
