@@ -618,7 +618,7 @@ function AuthScreen({ onAuthed }: { onAuthed: (u: User, isNew: boolean) => void 
             <div className="flex items-center gap-2">
               <span className="h-2 w-2 rounded-full bg-amber-400 shadow-[0_0_8px_#fbbf24]" />
               <span>
-                设计团队：<b className="text-white">星愿筑梦小队</b>（翁宇阳 · 丁晓帆）｜ 浙江理工大学
+                设计团队：<b className="text-white">星愿筑梦小队</b>（翁毓阳 · 丁晓帆）｜ 浙江理工大学
               </span>
             </div>
             <div className="text-[11px] text-slate-400">
