@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import {
   PiggyBank, Users, Sparkles, Handshake, Gift as GiftIcon, CheckCircle2, RotateCcw,
-  Landmark, TrendingUp, Heart, Calculator, AlertTriangle, FastForward
+  Landmark, TrendingUp, Heart, Calculator, AlertTriangle, FastForward, CreditCard, ShieldCheck
 } from 'lucide-react';
 import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { api } from '../api';
@@ -27,6 +27,22 @@ interface BankCharityLog {
   created_at: string;
 }
 
+interface BankLoan {
+  id: number;
+  principal: number;
+  interest_rate: number;
+  interest: number;
+  total_due: number;
+  purpose: string;
+  term_days: number;
+  status: 'pending_parent' | 'active' | 'repaid' | 'rejected';
+  reviewer_name?: string | null;
+  review_comment?: string | null;
+  created_at: string;
+  due_at?: string | null;
+  repaid_at?: string | null;
+}
+
 interface BankOverview {
   balance: number;
   activePrincipal: number;
@@ -38,13 +54,20 @@ interface BankOverview {
   fundProfit: number;
   charityTotal: number;
   charityLogs: BankCharityLog[];
+  loans: BankLoan[];
+  activeLoan: BankLoan | null;
+  pendingLoan: BankLoan | null;
+  creditScore: number;
+  creditTier: string;
+  creditLimit: number;
+  activeDebt: number;
   totalNetWorth: number;
 }
 
 const TERMS = [
-  { days: 3, rate: 0.05, rateLabel: '5%', label: '3 天体验存', tip: '短期试水，体验利息' },
-  { days: 7, rate: 0.10, rateLabel: '10%', label: '7 天梦想存', tip: '稳健增值，人气推荐' },
-  { days: 14, rate: 0.20, rateLabel: '20%', label: '14 天超级存', tip: '长期复利，收益最高' },
+  { days: 7, rate: 0.01, annualLabel: '年化 1.50%', label: '7 天短期存', tip: '保本体验，约 +1% 温和息' },
+  { days: 30, rate: 0.02, annualLabel: '年化 2.25%', label: '30 天月度存', tip: '贴合银行定存，约 +2% 息' },
+  { days: 90, rate: 0.04, annualLabel: '年化 3.00%', label: '90 天季度存', tip: '长期稳健，约 +4% 息' },
 ];
 
 const CHARITY_GOALS = ['给爷爷奶奶买甜橙基金', '帮妈妈买一束康乃馨', '周末全家手工饺子材料费', '班级图书角捐书基金'];
@@ -60,17 +83,20 @@ export function StarBankPanel({ mode }: { mode: 'child' | 'supporter' }) {
   const overview = useApi<BankOverview>('/bank/overview');
   const cf = useApi<CrowdfundData>('/crowdfund');
 
-  const [subTab, setSubTab] = useState<'savings' | 'funds' | 'charity' | 'crowdfund'>(mode === 'supporter' ? 'crowdfund' : 'savings');
+  const [subTab, setSubTab] = useState<'savings' | 'loans' | 'funds' | 'charity' | 'crowdfund'>(mode === 'supporter' ? 'crowdfund' : 'savings');
   const [amount, setAmount] = useState(50);
-  const [termDays, setTermDays] = useState(7);
+  const [termDays, setTermDays] = useState(30);
+  const [loanAmount, setLoanAmount] = useState(20);
+  const [loanTerm, setLoanTerm] = useState(7);
+  const [loanPurpose, setLoanPurpose] = useState('');
   const [fundAmount, setFundAmount] = useState(30);
   const [charityTarget, setCharityTarget] = useState(CHARITY_GOALS[0]);
   const [charityPts, setCharityPts] = useState(10);
   const [charityMsg, setCharityMsg] = useState('');
   const [boostPts, setBoostPts] = useState(15);
   const [boostMsg, setBoostMsg] = useState('');
-  const [calcPrincipal, setCalcPrincipal] = useState(50);
-  const [calcPeriods, setCalcPeriods] = useState(4);
+  const [calcPrincipal, setCalcPrincipal] = useState(100);
+  const [calcYears, setCalcYears] = useState(5);
   const [busy, setBusy] = useState(false);
 
   const ov = overview.data;
@@ -100,12 +126,46 @@ export function StarBankPanel({ mode }: { mode: 'child' | 'supporter' }) {
   };
 
   const earlyWithdraw = async (d: SavingsDeposit) => {
-    const penalty = d.principal >= 20 ? 2 : 0;
-    if (!confirm(`未到期提前支取将按活期 0 息计算，并扣除 ${penalty} 分违约手续费（损失预计利息 +${d.expected_interest} 分），确定提前取出吗？`)) return;
+    if (!confirm(`按真实银行规则：未到期提前支取会全额退还本金 ${d.principal} 分（不扣本金），但按活期 0.35% 计息（放弃定期预计利息 +${d.expected_interest} 分），确定提前取出吗？`)) return;
     setBusy(true);
     try {
-      const r = await api.post<{ back: number; penalty: number }>(`/bank/savings/${d.id}/early-withdraw`);
-      toast(`⚠️ 已提前支取，返还 ${r.back} 分（扣手续费 ${r.penalty} 分，无定期利息）。下次坚持到期更划算哦！`, 'info');
+      const r = await api.post<{ back: number }>(`/bank/savings/${d.id}/early-withdraw`);
+      toast(`🏦 已提前支取，全额退还本金 ${r.back} 分（按活期 0 息结算，损失了定期利息）。下次坚持到期更划算哦！`, 'info');
+      refresh();
+    } catch (e) { toast((e as Error).message, 'error'); } finally { setBusy(false); }
+  };
+
+  const applyLoan = async () => {
+    if (!loanPurpose.trim()) return toast('请先写清楚正当的借款用途和还款计划哦！', 'info');
+    setBusy(true);
+    try {
+      await api.post('/bank/loans/apply', { principal: loanAmount, termDays: loanTerm, purpose: loanPurpose.trim() });
+      toast(`💳 借款申请已提交给爸爸妈妈风控审批（借 ${loanAmount} 分），等待批准后放款！`, 'success');
+      setLoanPurpose('');
+      refresh();
+    } catch (e) { toast((e as Error).message, 'error'); } finally { setBusy(false); }
+  };
+
+  const reviewLoan = async (id: number, action: 'approve' | 'reject') => {
+    setBusy(true);
+    try {
+      await api.post(`/bank/loans/${id}/review`, { action });
+      if (action === 'approve') {
+        celebrate();
+        toast('✅ 已批准小额助梦贷并放款至小明活期账户！', 'success');
+      } else {
+        toast('💬 已婉拒本次借款并发送“攒够再买”引导提醒', 'info');
+      }
+      refresh();
+    } catch (e) { toast((e as Error).message, 'error'); } finally { setBusy(false); }
+  };
+
+  const repayLoan = async (id: number) => {
+    setBusy(true);
+    try {
+      await api.post(`/bank/loans/${id}/repay`);
+      celebrate(true);
+      toast('🏅 恭喜按时还清借款！守信履约，你的星愿信用分 +20 分！', 'success');
       refresh();
     } catch (e) { toast((e as Error).message, 'error'); } finally { setBusy(false); }
   };
@@ -163,9 +223,9 @@ export function StarBankPanel({ mode }: { mode: 'child' | 'supporter' }) {
     } catch (e) { toast((e as Error).message, 'error'); } finally { setBusy(false); }
   };
 
-  // 复利计算器（按 7 天 10% 复利 vs 单利对比）
-  const compoundFinal = Math.round(calcPrincipal * Math.pow(1.1, calcPeriods));
-  const simpleFinal = Math.round(calcPrincipal * (1 + 0.1 * calcPeriods));
+  // 真实银行稳健理财复利计算器（按年化 4% 复利 vs 单利对比）
+  const compoundFinal = Math.round(calcPrincipal * Math.pow(1.04, calcYears));
+  const simpleFinal = Math.round(calcPrincipal * (1 + 0.04 * calcYears));
 
   const totalNet = ov ? Math.max(1, ov.totalNetWorth) : 1;
   const pCash = ov ? Math.round((ov.balance / totalNet) * 100) : 100;
@@ -179,12 +239,19 @@ export function StarBankPanel({ mode }: { mode: 'child' | 'supporter' }) {
         <div className="pointer-events-none absolute -right-12 -top-12 h-56 w-56 rounded-full bg-amber-400/20 blur-3xl" />
         <div className="relative flex flex-wrap items-center justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2 text-xs font-bold tracking-widest text-amber-300 uppercase">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-bold tracking-widest text-amber-300 uppercase">
               <Landmark className="h-4 w-4" /> STARWISH CHILDREN&apos;S BANK · 账号 SWB-100002
+              {ov && (
+                <span className="rounded-full bg-emerald-400/20 px-2.5 py-0.5 text-[11px] font-extrabold text-emerald-300 border border-emerald-400/40">
+                  🏅 星愿信用分 {ov.creditScore}（{ov.creditTier}）
+                </span>
+              )}
             </div>
             <div className="mt-1 flex items-baseline gap-3">
               <span className="text-4xl font-black text-amber-300">{ov ? ov.totalNetWorth : bal}</span>
-              <span className="text-sm text-amber-100/80">星愿总资产（活期 + 定期 + 基金市值）</span>
+              <span className="text-sm text-amber-100/80">
+                星愿净资产（活期 + 定期 + 基金{ov && ov.activeDebt > 0 ? ` - 待还借款 ${ov.activeDebt}` : ''}）
+              </span>
             </div>
           </div>
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
@@ -228,13 +295,14 @@ export function StarBankPanel({ mode }: { mode: 'child' | 'supporter' }) {
         </div>
       </div>
 
-      {/* 银行四大业务子导航 */}
+      {/* 银行五大业务子导航 */}
       <div className="flex flex-wrap gap-2">
         {[
-          { key: 'savings', icon: <PiggyBank className="h-4 w-4" />, label: '定期存钱罐 & 复利课' },
-          { key: 'funds', icon: <TrendingUp className="h-4 w-4" />, label: '模拟成长基金（净值波动）' },
+          { key: 'savings', icon: <PiggyBank className="h-4 w-4" />, label: '定期存钱罐（真实利率）' },
+          { key: 'loans', icon: <CreditCard className="h-4 w-4" />, label: `信用分与助梦贷${ov?.pendingLoan ? ' (待审)' : ov?.activeLoan ? ' (在途)' : ''}` },
+          { key: 'funds', icon: <TrendingUp className="h-4 w-4" />, label: '模拟成长基金' },
           { key: 'crowdfund', icon: <Users className="h-4 w-4" />, label: '全家心愿众筹' },
-          { key: 'charity', icon: <Heart className="h-4 w-4" />, label: '家庭爱心公益罐' },
+          { key: 'charity', icon: <Heart className="h-4 w-4" />, label: '爱心公益罐' },
         ].map((t) => (
           <button
             key={t.key}
@@ -262,22 +330,22 @@ export function StarBankPanel({ mode }: { mode: 'child' | 'supporter' }) {
                     <button key={t.days} onClick={() => setTermDays(t.days)}
                       className={`rounded-2xl border-2 p-2.5 text-center transition ${termDays === t.days ? 'border-amber-500 bg-white shadow' : 'border-transparent bg-white/60'}`}>
                       <div className="text-xs font-bold text-slate-700">{t.label}</div>
-                      <div className="text-lg font-extrabold text-amber-600">+{t.rateLabel}</div>
+                      <div className="text-base font-extrabold text-amber-600">{t.annualLabel}</div>
                       <div className="text-[10px] text-slate-400">{t.tip}</div>
                     </button>
                   ))}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-xs font-bold text-slate-600">存入金额：</span>
+                  <span className="text-xs font-bold text-slate-600">存入金额（20分起）：</span>
                   {[20, 50, 100].map((v) => (
                     <button key={v} onClick={() => setAmount(v)} className={`rounded-full px-3 py-1 text-xs font-bold ${amount === v ? 'bg-amber-500 text-white' : 'bg-white text-amber-700 border border-amber-200'}`}>{v} 分</button>
                   ))}
                   <input
                     type="number"
-                    min={10}
-                    max={Math.max(10, bal)}
+                    min={20}
+                    max={Math.max(20, bal)}
                     value={amount}
-                    onChange={(e) => setAmount(Math.max(10, Number(e.target.value)))}
+                    onChange={(e) => setAmount(Math.max(20, Number(e.target.value)))}
                     className="input w-24 py-1 text-center text-xs font-bold"
                   />
                   <button disabled={busy} onClick={deposit} className="btn ml-auto bg-gradient-to-r from-amber-500 to-orange-500 text-xs text-white shadow">
@@ -286,7 +354,7 @@ export function StarBankPanel({ mode }: { mode: 'child' | 'supporter' }) {
                 </div>
                 <div className="flex items-center gap-1.5 text-[11px] text-amber-800">
                   <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                  提示：坚持到期可拿满利息（本笔预计 +{Math.max(1, Math.round(amount * (TERMS.find((x) => x.days === termDays)?.rate || 0.1)))} 分）；若中途提前支取按 0 息退回并扣 2 分手续费。
+                  真实银行规则：活期年化 0.35%；定期坚持到期预计得 +{Math.max(1, Math.round(amount * (TERMS.find((x) => x.days === termDays)?.rate || 0.02)))} 分利息；提前支取全额退本但按活期 0 息结算。
                 </div>
               </div>
             )}
@@ -324,29 +392,156 @@ export function StarBankPanel({ mode }: { mode: 'child' | 'supporter' }) {
             <div className="space-y-4 text-sm">
               <div>
                 <div className="flex justify-between text-xs font-bold text-slate-600">
-                  <span>初始本金</span><span className="text-amber-600">{calcPrincipal} 分</span>
+                  <span>初始储蓄本金</span><span className="text-amber-600">{calcPrincipal} 分</span>
                 </div>
-                <input type="range" min={20} max={300} step={10} value={calcPrincipal} onChange={(e) => setCalcPrincipal(Number(e.target.value))} className="mt-1 w-full" />
+                <input type="range" min={50} max={1000} step={50} value={calcPrincipal} onChange={(e) => setCalcPrincipal(Number(e.target.value))} className="mt-1 w-full" />
               </div>
               <div>
                 <div className="flex justify-between text-xs font-bold text-slate-600">
-                  <span>连续滚存期数（每期 7 天 +10%）</span><span className="text-sky-600">{calcPeriods} 期</span>
+                  <span>坚持储蓄年限（真实年化 4%）</span><span className="text-sky-600">{calcYears} 年</span>
                 </div>
-                <input type="range" min={1} max={12} value={calcPeriods} onChange={(e) => setCalcPeriods(Number(e.target.value))} className="mt-1 w-full" />
+                <input type="range" min={1} max={15} value={calcYears} onChange={(e) => setCalcYears(Number(e.target.value))} className="mt-1 w-full" />
               </div>
               <div className="grid grid-cols-2 gap-3 rounded-3xl bg-sky-50 p-3.5 text-center">
                 <div>
-                  <div className="text-xs text-slate-500">普通单利到期</div>
+                  <div className="text-xs text-slate-500">普通单利本息</div>
                   <div className="mt-1 text-2xl font-extrabold text-slate-700">{simpleFinal} 分</div>
                 </div>
                 <div>
-                  <div className="text-xs text-emerald-700 font-bold">✨ 利滚利（复利）</div>
+                  <div className="text-xs text-emerald-700 font-bold">✨ 复利滚存本息</div>
                   <div className="mt-1 text-2xl font-black text-emerald-600">{compoundFinal} 分</div>
                 </div>
               </div>
               <div className="rounded-2xl bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">
-                <b>💡 复利比单利多赚了 +{compoundFinal - simpleFinal} 分！</b><br />
-                把赚到的利息继续存进去生息，就像滚雪球一样越滚越大，这就是爱因斯坦说的“世界第八大奇迹”！
+                <b>💡 真实理财规律：</b>真实银行存款利率温和但绝对稳健，复利靠的是<b>长期坚持（时间的朋友）</b>，而不是一夜暴富！
+              </div>
+            </div>
+          </Card>
+        </div>
+      )}
+
+      {/* ==================== 子页 2：星愿信用分与小额助梦贷（四道家长安心锁） ==================== */}
+      {subTab === 'loans' && (
+        <div className="grid gap-6 xl:grid-cols-5">
+          <Card className="xl:col-span-3">
+            <SectionTitle
+              icon={<CreditCard className="text-indigo-600" />}
+              title="星愿小额助梦贷（父母风控审批 · 禁止超前消费）"
+              extra={ov && <span className="rounded-full bg-indigo-100 px-3 py-1 text-xs font-bold text-indigo-700">最高授信 {ov.creditLimit} 分（累计积分 15% 封顶 80）</span>}
+            />
+
+            {/* 父母端审批待办区 */}
+            {mode === 'supporter' && ov?.pendingLoan && (
+              <div className="mb-4 rounded-3xl border-2 border-amber-300 bg-amber-50 p-4 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-extrabold text-amber-900">🔔 孩子发起了小额借款申请，请家长风控审批</span>
+                  <span className="rounded-full bg-amber-500 px-2.5 py-0.5 text-xs font-bold text-white">借 {ov.pendingLoan.principal} → 还 {ov.pendingLoan.total_due} 分</span>
+                </div>
+                <div className="text-xs text-slate-700">
+                  <b>借款用途与还款承诺：</b>“{ov.pendingLoan.purpose}”（期限 {ov.pendingLoan.term_days} 天 · 贷款利率 5% · 当前信用分 {ov.creditScore}）
+                </div>
+                <div className="flex gap-2">
+                  <button disabled={busy} onClick={() => reviewLoan(ov.pendingLoan!.id, 'approve')} className="btn bg-emerald-500 px-4 py-1.5 text-xs text-white shadow hover:bg-emerald-600">
+                    ✅ 批准放款 +{ov.pendingLoan.principal} 分
+                  </button>
+                  <button disabled={busy} onClick={() => reviewLoan(ov.pendingLoan!.id, 'reject')} className="btn bg-slate-200 px-4 py-1.5 text-xs text-slate-700 hover:bg-rose-100 hover:text-rose-700">
+                    ❌ 婉拒（引导攒够再买）
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* 孩子端：有在途借款则显示还款，无在途借款则可申请 */}
+            {mode === 'child' && ov?.activeLoan && (
+              <div className="mb-4 rounded-3xl border-2 border-indigo-200 bg-indigo-50/70 p-4 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-extrabold text-indigo-900">📌 当前在途借款 #{ov.activeLoan.id}（还清前不可再借）</div>
+                  <button disabled={busy} onClick={() => repayLoan(ov.activeLoan!.id)} className="btn bg-gradient-to-r from-indigo-600 to-sky-500 px-4 py-1.5 text-xs text-white shadow">
+                    💰 一键还款 {ov.activeLoan.total_due} 分（信用分 +20）
+                  </button>
+                </div>
+                <div className="text-xs text-slate-600">
+                  本金 {ov.activeLoan.principal} 分 + 贷款利息 {ov.activeLoan.interest} 分 = <b>应还 {ov.activeLoan.total_due} 分</b> · 到期日 {ov.activeLoan.due_at?.slice(0, 10)} · 用途：{ov.activeLoan.purpose}
+                </div>
+              </div>
+            )}
+
+            {mode === 'child' && ov?.pendingLoan && (
+              <div className="mb-4 rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-800">
+                ⏳ 你的借款申请（借 <b>{ov.pendingLoan.principal} 分</b>，用途：“{ov.pendingLoan.purpose}”）正在等待爸爸妈妈审批放款，请耐心等待或和爸妈沟通哦！
+              </div>
+            )}
+
+            {mode === 'child' && !ov?.activeLoan && !ov?.pendingLoan && (
+              <div className="mb-4 rounded-3xl border border-indigo-200 bg-indigo-50/40 p-4 space-y-3">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="font-bold text-slate-600">申请额度（10~{ov?.creditLimit ?? 50}分）：</span>
+                  {[10, 20, 30, 50].filter((v) => v <= (ov?.creditLimit ?? 50)).map((v) => (
+                    <button key={v} onClick={() => setLoanAmount(v)} className={`rounded-full px-3 py-1 font-bold ${loanAmount === v ? 'bg-indigo-600 text-white' : 'bg-white text-indigo-700 border border-indigo-200'}`}>{v} 分</button>
+                  ))}
+                  <span className="ml-2 font-bold text-slate-600">期限：</span>
+                  {[7, 14].map((d) => (
+                    <button key={d} onClick={() => setLoanTerm(d)} className={`rounded-full px-3 py-1 font-bold ${loanTerm === d ? 'bg-sky-500 text-white' : 'bg-white text-sky-700'}`}>{d} 天</button>
+                  ))}
+                </div>
+                <input
+                  className="input text-sm"
+                  maxLength={100}
+                  placeholder="必须写明正当用途与还款计划（如：差20分换绘本，这周每天主动洗碗还清）"
+                  value={loanPurpose}
+                  onChange={(e) => setLoanPurpose(e.target.value)}
+                />
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+                  <span>贷款利息 5%：借 <b>{loanAmount}</b> 分 → 需还 <b className="text-indigo-700">{loanAmount + Math.max(1, Math.round(loanAmount * 0.05))} 分</b>（父母批准后才会放款）</span>
+                  <button disabled={busy} onClick={applyLoan} className="btn bg-gradient-to-r from-indigo-600 to-violet-600 text-xs text-white shadow">
+                    💳 提交父母审批
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* 信用履约历史记录 */}
+            <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+              {!ov || ov.loans.length === 0 ? <Empty text="暂无信贷记录，保持良好信用！" /> : ov.loans.map((l) => (
+                <div key={l.id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-slate-50 px-3 py-2.5 text-xs">
+                  <div>
+                    <div className="font-bold text-slate-800">
+                      借 {l.principal} 分（应还 {l.total_due} 分 · {l.term_days}天）
+                      <span className="ml-2 font-normal text-slate-500">{l.purpose}</span>
+                    </div>
+                    <div className="text-slate-400">
+                      {timeAgo(l.created_at)}{l.review_comment ? ` · 家长评语：“${l.review_comment}”` : ''}
+                    </div>
+                  </div>
+                  {l.status === 'repaid' && <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 font-bold text-emerald-700">🏅 按时还清 (+20信用)</span>}
+                  {l.status === 'active' && <span className="rounded-full bg-indigo-100 px-2.5 py-0.5 font-bold text-indigo-700">📌 还款中</span>}
+                  {l.status === 'pending_parent' && <span className="rounded-full bg-amber-100 px-2.5 py-0.5 font-bold text-amber-700">⏳ 待父母审批</span>}
+                  {l.status === 'rejected' && <span className="rounded-full bg-rose-100 px-2.5 py-0.5 font-bold text-rose-700">💬 家长已引导拒绝</span>}
+                </div>
+              ))}
+            </div>
+          </Card>
+
+          {/* 右：信用分与真实银行“存贷利差”科普 */}
+          <Card className="xl:col-span-2">
+            <SectionTitle icon={<ShieldCheck className="text-emerald-600" />} title="银行运行逻辑：信用与存贷利差" />
+            <div className="space-y-3 text-xs leading-relaxed text-slate-600">
+              <div className="rounded-3xl bg-gradient-to-br from-emerald-50 to-sky-50 p-4 text-center border border-emerald-200/70">
+                <div className="text-slate-500">小明个人星愿信用分</div>
+                <div className="mt-1 text-4xl font-black text-emerald-600">{ov?.creditScore ?? 650}</div>
+                <div className="mt-1 inline-block rounded-full bg-emerald-100 px-3 py-0.5 font-bold text-emerald-700">{ov?.creditTier ?? '信用良好'}</div>
+              </div>
+              <div className="rounded-2xl bg-slate-50 p-3 space-y-1.5">
+                <div className="font-bold text-slate-800">🏦 银行怎么运转？（存贷利差）</div>
+                <div>· <b>存款利息（1%~4%）</b>：银行把大家的零花钱存起来，付给储户温和的利息。</div>
+                <div>· <b>贷款利息（5%）</b>：借钱一定比存钱利息高！所以<b>能自己攒够就尽量不借钱</b>。</div>
+              </div>
+              <div className="rounded-2xl bg-amber-50 p-3 space-y-1">
+                <div className="font-bold text-amber-900">🛡️ 四道家长安心风控锁</div>
+                <div>1. 额度封顶 ≤80 分（不超过累计积分 15%）；</div>
+                <div>2. 同一时间限借 1 笔，严禁“以贷养贷”；</div>
+                <div>3. 必须写明正当用途并经<b>父母审核批准</b>才放款；</div>
+                <div>4. 按时还款涨信用分，违约将冻结借款权限。</div>
               </div>
             </div>
           </Card>

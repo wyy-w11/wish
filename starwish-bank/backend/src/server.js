@@ -1094,11 +1094,11 @@ app.post('/api/wish-plans', wrap(async (req, res) => {
   return { plan: await buildPlanResponse(plan) };
 }));
 
-// ---------- v2 创新模块 2：儿童星愿银行（存钱罐生息 + 全家心愿众筹） ----------
+// ---------- v2 创新模块 2：儿童星愿银行（真实利率存钱罐 + 信用借贷 + 基金 + 全家众筹） ----------
 const SAVINGS_PLANS = {
-  3: { rate: 0.05, label: '3 天体验存（+5% 利息）' },
-  7: { rate: 0.10, label: '7 天梦想存（+10% 利息）' },
-  14: { rate: 0.20, label: '14 天超级存（+20% 利息）' },
+  7: { rate: 0.01, annual: '1.50%', label: '7 天短期体验存（年化 1.50%）' },
+  30: { rate: 0.02, annual: '2.25%', label: '30 天月度梦想存（年化 2.25%）' },
+  90: { rate: 0.04, annual: '3.00%', label: '90 天季度成长存（年化 3.00%）' },
 };
 
 app.get('/api/bank/savings', wrap(async (req) => {
@@ -1114,8 +1114,8 @@ app.post('/api/bank/savings', wrap(async (req, res) => {
   const b = req.body || {};
   const termDays = Number(b.termDays);
   const cfg = SAVINGS_PLANS[termDays];
-  if (!cfg) throw new HttpError(400, '存款期限只能选 3 天、7 天或 14 天');
-  const principal = intIn(b.principal, '存入积分', 10, 5000);
+  if (!cfg) throw new HttpError(400, '存款期限只能选 7 天、30 天或 90 天');
+  const principal = intIn(b.principal, '存入积分', 20, 5000);
   const bal = await balance();
   if (bal < principal) throw new HttpError(400, `可用余额不足（当前 ${bal} 分，无法存入 ${principal} 分）`);
   const expectedInterest = Math.max(1, Math.round(principal * cfg.rate));
@@ -1126,14 +1126,14 @@ app.post('/api/bank/savings', wrap(async (req, res) => {
     await db.run(
       `INSERT INTO point_logs (child_id, delta, type, category, description, comment, operator_id, created_at)
        VALUES (?,?,?,?,?,?,?,?)`,
-      [CHILD_ID, -principal, 'adjust', '星愿储蓄', `存入星愿存钱罐（${termDays} 天定期）`, `预计到期利息 +${expectedInterest} 分`, u.id, t]
+      [CHILD_ID, -principal, 'adjust', '星愿储蓄', `存入星愿定期存单（${termDays} 天，年化 ${cfg.annual}）`, `到期预计收益 +${expectedInterest} 分`, u.id, t]
     );
     const id = (await db.run(
       `INSERT INTO savings_deposits (child_id, principal, term_days, interest_rate, expected_interest, status, created_at, matures_at)
        VALUES (?,?,?,?,?,'active',?,?)`,
       [CHILD_ID, principal, termDays, cfg.rate, expectedInterest, t, db.fmt(maturesDate)]
     )).lastInsertRowid;
-    await audit(u, `存入星愿存钱罐 ${principal} 分（${termDays}天，预计利息 +${expectedInterest} 分）`, 'bank');
+    await audit(u, `开立定期存单 ${principal} 分（${termDays}天，预计利息 +${expectedInterest} 分）`, 'bank');
     return db.get('SELECT * FROM savings_deposits WHERE id = ?', [id]);
   });
   res.status(201);
@@ -1152,9 +1152,9 @@ app.post('/api/bank/savings/:id/settle', wrap(async (req) => {
     await db.run(
       `INSERT INTO point_logs (child_id, delta, type, category, description, comment, operator_id, created_at)
        VALUES (?,?,?,?,?,?,?,?)`,
-      [CHILD_ID, totalBack, 'adjust', '星愿储蓄', `存钱罐到期本息到账（本金 ${dep.principal} + 利息 ${dep.expected_interest}）`, '财商小达人，复利收益到手！', u.id, t]
+      [CHILD_ID, totalBack, 'adjust', '星愿储蓄', `定期存单到期本息到账（本金 ${dep.principal} + 利息 ${dep.expected_interest}）`, '坚持到期拿满定期利息！', u.id, t]
     );
-    await audit(u, `结算星愿存钱罐 #${dep.id}：返还 ${totalBack} 分（含利息 +${dep.expected_interest}）`, 'bank');
+    await audit(u, `结算定期存单 #${dep.id}：返还 ${totalBack} 分（含利息 +${dep.expected_interest}）`, 'bank');
   });
   return { ok: true, totalBack, balance: await balance() };
 }));
@@ -1165,19 +1165,18 @@ app.post('/api/bank/savings/:id/early-withdraw', wrap(async (req) => {
   if (!dep) throw new HttpError(404, '存单不存在');
   if (dep.status === 'matured') throw new HttpError(409, '该笔存款已结清');
   const principal = Number(dep.principal);
-  const penalty = principal >= 20 ? 2 : 0;
-  const back = Math.max(1, principal - penalty);
+  // 真实商业银行逻辑：定期提前支取不扣本金，按活期利率（0.35%，即 0 息）结算，损失定期利差
   await db.transaction(async () => {
     const t = db.now();
     await db.run(`UPDATE savings_deposits SET status = 'matured', expected_interest = 0, settled_at = ? WHERE id = ?`, [t, dep.id]);
     await db.run(
       `INSERT INTO point_logs (child_id, delta, type, category, description, comment, operator_id, created_at)
        VALUES (?,?,?,?,?,?,?,?)`,
-      [CHILD_ID, back, 'adjust', '星愿储蓄', `存单提前支取（本金 ${principal}，0 息，手续费 -${penalty}）`, '未到期提前取出不计定期利息，记住契约精神哦！', u.id, t]
+      [CHILD_ID, principal, 'adjust', '星愿储蓄', `定期存单提前支取（全额退还本金 ${principal} 分，按活期 0 息结算）`, '提前支取不扣本金，但会损失定期利息哦！', u.id, t]
     );
-    await audit(u, `提前支取存单 #${dep.id}：退回 ${back} 分（扣违约手续费 ${penalty} 分，无利息）`, 'bank');
+    await audit(u, `提前支取存单 #${dep.id}：全额退本 ${principal} 分（按活期计息，放弃定期利息）`, 'bank');
   });
-  return { ok: true, back, penalty, balance: await balance() };
+  return { ok: true, back: principal, penalty: 0, balance: await balance() };
 }));
 
 async function ensureDefaultFunds() {
@@ -1232,6 +1231,24 @@ app.get('/api/bank/overview', wrap(async () => {
   const charityLogs = await db.all('SELECT * FROM bank_charity WHERE child_id = ? ORDER BY id DESC LIMIT 20', [CHILD_ID]);
   const charityTotal = charityLogs.reduce((s, c) => s + Number(c.points), 0);
 
+  // 儿童个人信用分与小额助梦贷（严控额度 + 必须父母审批）
+  const loans = await db.all(
+    `SELECT l.*, u.name AS reviewer_name FROM bank_loans l
+     LEFT JOIN users u ON u.id = l.reviewed_by
+     WHERE l.child_id = ? ORDER BY CASE WHEN l.status IN ('pending_parent','active') THEN 0 ELSE 1 END, l.id DESC LIMIT 20`,
+    [CHILD_ID]
+  );
+  const repaidCnt = loans.filter((l) => l.status === 'repaid').length;
+  const rejectedCnt = loans.filter((l) => l.status === 'rejected').length;
+  const activeLoan = loans.find((l) => l.status === 'active') || null;
+  const pendingLoan = loans.find((l) => l.status === 'pending_parent') || null;
+  const streak = await streakDays();
+  const creditScore = Math.max(300, Math.min(850, 650 + repaidCnt * 20 + Math.min(40, streak * 5) - rejectedCnt * 5));
+  const creditTier = creditScore >= 750 ? '信用极好' : creditScore >= 650 ? '信用良好' : creditScore >= 600 ? '信用正常' : '需重建信用';
+  const earned = await totalEarned();
+  const creditLimit = Math.min(80, Math.max(20, Math.round(earned * 0.15)));
+  const activeDebt = activeLoan ? Number(activeLoan.total_due) : 0;
+
   return {
     balance: bal,
     activePrincipal,
@@ -1243,8 +1260,94 @@ app.get('/api/bank/overview', wrap(async () => {
     fundProfit: fundMarketValue - fundCost,
     charityTotal,
     charityLogs,
-    totalNetWorth: bal + activePrincipal + fundMarketValue,
+    loans,
+    activeLoan,
+    pendingLoan,
+    creditScore,
+    creditTier,
+    creditLimit,
+    activeDebt,
+    totalNetWorth: bal + activePrincipal + fundMarketValue - activeDebt,
   };
+}));
+
+app.post('/api/bank/loans/apply', wrap(async (req, res) => {
+  const u = await actor(req, 'child', 'admin');
+  const b = req.body || {};
+  const existing = await db.get(`SELECT id FROM bank_loans WHERE child_id = ? AND status IN ('pending_parent','active')`, [CHILD_ID]);
+  if (existing) throw new HttpError(409, '同一时间最多只能有 1 笔在途或待审借款，严禁“以贷养贷”哦！');
+  const earned = await totalEarned();
+  const creditLimit = Math.min(80, Math.max(20, Math.round(earned * 0.15)));
+  const principal = intIn(b.principal, '申请借款分值', 10, creditLimit);
+  const termDays = [7, 14].includes(Number(b.termDays)) ? Number(b.termDays) : 7;
+  const purpose = str(b.purpose, '借款正当用途与还款计划', 120);
+  const rate = 0.05;
+  const interest = Math.max(1, Math.round(principal * rate));
+  const totalDue = principal + interest;
+
+  const id = (await db.run(
+    `INSERT INTO bank_loans (child_id, principal, interest_rate, interest, total_due, purpose, term_days, status, created_at)
+     VALUES (?,?,?,?,?,?,?,'pending_parent',?)`,
+    [CHILD_ID, principal, rate, interest, totalDue, purpose, termDays, db.now()]
+  )).lastInsertRowid;
+  await audit(u, `申请星愿助梦贷 ${principal} 分（待父母风控审批，预计应还 ${totalDue} 分）`, 'bank', purpose);
+  await pushFamilyBroadcast(u.id, `💳 ${u.name}向星愿银行提交了小额助梦贷申请（借 ${principal} 分，需还 ${totalDue} 分），用途：“${purpose}”，请爸爸妈妈审核是否放款！`, 'system');
+  res.status(201);
+  return { loan: await db.get('SELECT * FROM bank_loans WHERE id = ?', [id]) };
+}));
+
+app.post('/api/bank/loans/:id/review', wrap(async (req) => {
+  const u = await actor(req, 'parent', 'admin');
+  const loan = await db.get('SELECT * FROM bank_loans WHERE id = ?', [Number(req.params.id)]);
+  if (!loan) throw new HttpError(404, '借款申请不存在');
+  if (loan.status !== 'pending_parent') throw new HttpError(409, '该借款申请已审批');
+  const b = req.body || {};
+  const approve = b.action !== 'reject';
+  const comment = (b.comment || (approve ? '用途合理，批准小额周转，记得按时还款攒信用分！' : '建议先靠自己攒够积分再兑换，不轻易借钱哦！')).toString().trim().slice(0, 120);
+  await db.transaction(async () => {
+    const nowDate = new Date();
+    const t = db.fmt(nowDate);
+    const dueAt = db.fmt(new Date(nowDate.getTime() + Number(loan.term_days) * 864e5));
+    await db.run(
+      `UPDATE bank_loans SET status = ?, reviewed_by = ?, review_comment = ?, reviewed_at = ?, due_at = ? WHERE id = ?`,
+      [approve ? 'active' : 'rejected', u.id, comment, t, approve ? dueAt : null, loan.id]
+    );
+    if (approve) {
+      await db.run(
+        `INSERT INTO point_logs (child_id, delta, type, category, description, comment, operator_id, created_at)
+         VALUES (?,?,?,?,?,?,?,?)`,
+        [CHILD_ID, Number(loan.principal), 'adjust', '星愿信贷', `星愿助梦贷放款 +${loan.principal} 分（到期应还 ${loan.total_due} 分）`, comment, u.id, t]
+      );
+      await audit(u, `批准助梦贷 #${loan.id} 放款 +${loan.principal} 分`, 'bank', comment);
+      await pushDirectEvent(u.id, CHILD_ID, 'system', `🏦 ${u.name}批准了你的小额助梦贷 +${loan.principal} 分，记得在 ${dueAt.slice(0, 10)} 前偿还 ${loan.total_due} 分哦！`);
+    } else {
+      await audit(u, `拒绝助梦贷 #${loan.id} 申请`, 'bank', comment);
+      await pushDirectEvent(u.id, CHILD_ID, 'system', `💬 ${u.name}暂未批准本次借款：“${comment}”`);
+    }
+  });
+  return { loan: await db.get('SELECT * FROM bank_loans WHERE id = ?', [loan.id]), balance: await balance() };
+}));
+
+app.post('/api/bank/loans/:id/repay', wrap(async (req) => {
+  const u = await actor(req, 'child', 'parent', 'admin');
+  const loan = await db.get('SELECT * FROM bank_loans WHERE id = ?', [Number(req.params.id)]);
+  if (!loan) throw new HttpError(404, '借款记录不存在');
+  if (loan.status !== 'active') throw new HttpError(409, '该笔借款无需还款');
+  const bal = await balance();
+  const totalDue = Number(loan.total_due);
+  if (bal < totalDue) throw new HttpError(400, `活期余额不足：需偿还 ${totalDue} 分（含利息 ${loan.interest} 分），当前仅有 ${bal} 分`);
+  await db.transaction(async () => {
+    const t = db.now();
+    await db.run(`UPDATE bank_loans SET status = 'repaid', repaid_at = ? WHERE id = ?`, [t, loan.id]);
+    await db.run(
+      `INSERT INTO point_logs (child_id, delta, type, category, description, comment, operator_id, created_at)
+       VALUES (?,?,?,?,?,?,?,?)`,
+      [CHILD_ID, -totalDue, 'adjust', '星愿信贷', `按时结清星愿助梦贷 -${totalDue} 分（本金 ${loan.principal} + 利息 ${loan.interest}）`, '守信履约！个人信用分 +20', u.id, t]
+    );
+    await audit(u, `结清星愿助梦贷 #${loan.id}（-${totalDue} 分），信用分 +20`, 'bank');
+    await pushFamilyBroadcast(u.id, `🏅 ${u.name}按时还清了星愿银行借款（${totalDue} 分），守信履约，个人信用分 +20！`, 'system');
+  });
+  return { ok: true, balance: await balance() };
 }));
 
 app.post('/api/bank/funds/buy', wrap(async (req, res) => {
@@ -1312,8 +1415,8 @@ app.post('/api/bank/funds/next-day', wrap(async (req) => {
   const changes = [];
   for (const f of funds) {
     const deltaPct = f.code === 'BOND'
-      ? (-0.008 + Math.random() * 0.034)
-      : (-0.075 + Math.random() * 0.19);
+      ? (-0.002 + Math.random() * 0.007)
+      : (-0.025 + Math.random() * 0.057);
     const nextNav = Math.max(0.55, Number((Number(f.nav) * (1 + deltaPct)).toFixed(3)));
     let hist = [];
     try { hist = JSON.parse(f.history_json || '[]'); } catch (_) {}
