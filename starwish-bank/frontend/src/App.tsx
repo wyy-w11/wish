@@ -566,6 +566,39 @@ function AuthScreen({ onAuthed }: { onAuthed: (u: User, isNew: boolean) => void 
             <button disabled={busy} onClick={submitLogin} className="btn mt-2 w-full bg-gradient-to-r from-indigo-600 via-sky-500 to-amber-400 py-3 text-white font-bold shadow-lg">
               <LogIn className="h-4 w-4" />推开星愿之门 · 立即登录
             </button>
+
+            {/* 演示账号备忘备注（点击任意账号可一键填入） */}
+            <div className="mt-4 rounded-2xl border border-indigo-100 bg-slate-50/90 p-3 text-xs text-slate-600">
+              <div className="mb-2 flex items-center justify-between font-bold text-indigo-700">
+                <span>💡 演示体验账号备注（点击一键填入）</span>
+                <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px]">统一密码：1234</span>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {[
+                  { acc: 'xiaoming', label: '👦 孩子 · 小明', id: '100002' },
+                  { acc: 'mama', label: '👩 父母 · 妈妈', id: '100003' },
+                  { acc: 'baba', label: '👨 父母 · 爸爸', id: '100004' },
+                  { acc: 'nainai', label: '👵 长辈 · 奶奶', id: '100006' },
+                  { acc: 'yeye', label: '👴 长辈 · 爷爷', id: '100005' },
+                  { acc: 'xiaohong', label: '👧 好友 · 小红', id: '100007' },
+                  { acc: 'xiaogang', label: '🧒 好友 · 小刚', id: '100008' },
+                  { acc: 'admin', label: '🧑‍💼 管理员 · 爸爸', id: '100001' },
+                ].map((d) => (
+                  <button
+                    key={d.acc}
+                    type="button"
+                    onClick={() => { setAccount(d.acc); setPassword('1234'); setErr(''); }}
+                    className="flex items-center justify-between rounded-xl border border-slate-200/80 bg-white px-2.5 py-1.5 text-left transition hover:border-indigo-300 hover:bg-indigo-50"
+                  >
+                    <span className="font-bold text-slate-700">{d.label}</span>
+                    <span className="font-mono text-[10px] text-indigo-600">{d.acc}</span>
+                  </button>
+                ))}
+              </div>
+              <div className="mt-2 text-[10px] text-slate-400">
+                其他好友：<code>xiaomei</code> / <code>xiaole</code> / <code>xiaotian</code>（密码 <code>1234</code>），均已预置真实互动与持仓记录。
+              </div>
+            </div>
           </div>
         ) : (
           <div className="space-y-3">
