@@ -534,106 +534,228 @@ function AuthScreen({ onAuthed }: { onAuthed: (u: User, isNew: boolean) => void 
   ];
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-gradient-to-br from-slate-950 via-indigo-950 to-sky-900 p-4">
-      <div className="pointer-events-none absolute -left-20 -top-20 h-96 w-96 rounded-full bg-cyan-500/20 blur-3xl" />
-      <div className="pointer-events-none absolute -bottom-24 -right-20 h-96 w-96 rounded-full bg-amber-400/20 blur-3xl" />
-      <div className="relative w-full max-w-md rounded-3xl border border-white/25 bg-white/95 p-8 shadow-2xl backdrop-blur-xl">
-        <div className="mb-6 text-center">
-          <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-3xl bg-gradient-to-br from-indigo-600 via-sky-500 to-amber-400 text-4xl text-white shadow-lg">✨</div>
-          <h1 className="brand-title text-3xl font-extrabold text-slate-800" style={{ fontFamily: '"ZCOOL KuaiLe", sans-serif' }}>星愿积分屋</h1>
-          <p className="mt-1 text-xs text-slate-500">StarWish Bank · 家庭成长激励空间</p>
-        </div>
+    <div className="min-h-screen w-full bg-[#f8f9fc] lg:flex">
+      {/* ==================== 左侧：实景星空木屋视觉大片 + 品牌理念与团队署名 ==================== */}
+      <section className="relative flex min-h-[420px] flex-col justify-between overflow-hidden bg-slate-950 p-6 text-white sm:p-10 lg:min-h-screen lg:w-[56%] lg:p-12 xl:p-14">
+        {/* 实景摄影背景图 */}
+        <img
+          src="/cover-cabin.jpg"
+          alt="星空下的温馨木屋"
+          className="pointer-events-none absolute inset-0 h-full w-full scale-[1.02] object-cover object-center"
+        />
+        {/* 电影感深蓝星夜暗角渐变，保留木屋暖光并保证文字极高可读性 */}
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-slate-950/75 via-slate-950/25 to-slate-950/92" />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-slate-950/70 via-transparent to-slate-950/30" />
 
-        <div className="mb-5 grid grid-cols-2 gap-2 rounded-2xl bg-slate-100 p-1">
-          <button onClick={() => { setTab('login'); setErr(''); }} className={`rounded-xl py-2 text-sm font-bold transition ${tab === 'login' ? 'bg-white text-indigo-600 shadow' : 'text-slate-500'}`}>已有账号登录</button>
-          <button onClick={() => { setTab('register'); setErr(''); }} className={`rounded-xl py-2 text-sm font-bold transition ${tab === 'register' ? 'bg-white text-indigo-600 shadow' : 'text-slate-500'}`}>新成员注册</button>
-        </div>
-
-        {tab === 'login' ? (
-          <div className="space-y-3">
-            <div>
-              <label className="mb-1 block text-xs font-bold text-slate-600">登录账号 / 6 位数字 ID</label>
-              <input className="input" placeholder="请输入用户名或 6 位数 ID" value={account} onChange={(e) => setAccount(e.target.value)} />
+        {/* 顶部品牌徽章 */}
+        <div className="relative z-10 flex items-center gap-3.5">
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-amber-300/40 bg-slate-950/50 text-2xl shadow-[0_0_24px_rgba(251,191,36,0.28)] backdrop-blur-md">
+            ✦
+          </div>
+          <div>
+            <div className="flex items-center gap-2.5">
+              <span
+                className="text-2xl font-extrabold tracking-wider text-white sm:text-3xl"
+                style={{ fontFamily: '"ZCOOL QingKe HuangYou", "Noto Serif SC", sans-serif' }}
+              >
+                星愿积分屋
+              </span>
+              <span
+                className="rounded-full border border-amber-300/50 bg-amber-400/20 px-2.5 py-0.5 text-[11px] font-bold tracking-widest text-amber-200 backdrop-blur-sm"
+                style={{ fontFamily: '"Orbitron", sans-serif' }}
+              >
+                v3.0
+              </span>
             </div>
-            <div>
-              <label className="mb-1 block text-xs font-bold text-slate-600">登录密码</label>
-              <div className="flex items-center gap-2">
-                <KeyRound className="h-5 w-5 text-slate-400" />
-                <input className="input" type="password" placeholder="请输入密码" value={password} onChange={(e) => setPassword(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && submitLogin()} />
-              </div>
-            </div>
-            {err && <div className="rounded-xl bg-rose-50 p-2.5 text-sm text-rose-600">{err}</div>}
-            <button disabled={busy} onClick={submitLogin} className="btn mt-2 w-full bg-gradient-to-r from-indigo-600 via-sky-500 to-amber-400 py-3 text-white font-bold shadow-lg">
-              <LogIn className="h-4 w-4" />推开星愿之门 · 立即登录
-            </button>
-
-            {/* 演示账号备忘备注（点击任意账号可一键填入） */}
-            <div className="mt-4 rounded-2xl border border-indigo-100 bg-slate-50/90 p-3 text-xs text-slate-600">
-              <div className="mb-2 flex items-center justify-between font-bold text-indigo-700">
-                <span>💡 演示体验账号备注（点击一键填入）</span>
-                <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px]">统一密码：1234</span>
-              </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                {[
-                  { acc: 'xiaoming', label: '👦 孩子 · 小明', id: '100002' },
-                  { acc: 'mama', label: '👩 父母 · 妈妈', id: '100003' },
-                  { acc: 'baba', label: '👨 父母 · 爸爸', id: '100004' },
-                  { acc: 'nainai', label: '👵 长辈 · 奶奶', id: '100006' },
-                  { acc: 'yeye', label: '👴 长辈 · 爷爷', id: '100005' },
-                  { acc: 'xiaohong', label: '👧 好友 · 小红', id: '100007' },
-                  { acc: 'xiaogang', label: '🧒 好友 · 小刚', id: '100008' },
-                  { acc: 'admin', label: '🧑‍💼 管理员 · 爸爸', id: '100001' },
-                ].map((d) => (
-                  <button
-                    key={d.acc}
-                    type="button"
-                    onClick={() => { setAccount(d.acc); setPassword('1234'); setErr(''); }}
-                    className="flex items-center justify-between rounded-xl border border-slate-200/80 bg-white px-2.5 py-1.5 text-left transition hover:border-indigo-300 hover:bg-indigo-50"
-                  >
-                    <span className="font-bold text-slate-700">{d.label}</span>
-                    <span className="font-mono text-[10px] text-indigo-600">{d.acc}</span>
-                  </button>
-                ))}
-              </div>
-              <div className="mt-2 text-[10px] text-slate-400">
-                其他好友：<code>xiaomei</code> / <code>xiaole</code> / <code>xiaotian</code>（密码 <code>1234</code>），均已预置真实互动与持仓记录。
-              </div>
+            <div className="mt-0.5 text-xs tracking-wide text-slate-200/85">
+              StarWish Bank · 儿童全维成长与家庭财商激励空间
             </div>
           </div>
-        ) : (
+        </div>
+
+        {/* 中下部：酷炫主标语 + 润色后的核心育儿理念 + 三栏琉璃卡片 */}
+        <div className="relative z-10 mt-10 space-y-6 lg:mt-auto">
           <div className="space-y-3">
-            <div className="grid grid-cols-2 gap-2">
+            <div
+              className="text-[11px] font-bold tracking-[0.26em] text-amber-300/95 uppercase sm:text-xs"
+              style={{ fontFamily: '"Orbitron", sans-serif' }}
+            >
+              HABIT · RESPONSIBILITY · HANDS-ON · FINANCIAL LITERACY
+            </div>
+            <h1
+              className="bg-gradient-to-r from-white via-amber-100 to-amber-300 bg-clip-text text-4xl font-black leading-[1.18] tracking-wide text-transparent drop-shadow-sm sm:text-5xl xl:text-6xl"
+              style={{ fontFamily: '"Ma Shan Zheng", "Noto Serif SC", serif' }}
+            >
+              以星光育习惯，
+              <br />
+              让自律成自然。
+            </h1>
+            <p className="max-w-xl text-sm leading-relaxed text-slate-100/90 sm:text-base">
+              让积分换奖不再是机械的任务打卡，而是润物细无声的好习惯养成。在亲子共育与全家温情陪伴中，全面培养孩子的
+              <b className="text-amber-200">自律意识、家庭责任感、动手实践力与真实财商思维</b>。
+            </p>
+          </div>
+
+          {/* 三栏星光磨砂琉璃价值卡片 */}
+          <div className="grid grid-cols-1 gap-2.5 rounded-3xl border border-white/15 bg-slate-950/55 p-3.5 backdrop-blur-xl sm:grid-cols-3 sm:gap-3 sm:p-4">
+            {[
+              { no: '01', title: '自律与动手', desc: '分级智能打卡 · 成长星球养成 · 习惯自然内化' },
+              { no: '02', title: '家庭责任感', desc: '亲子双人协力 · 心愿全家众筹 · 隔代温情陪伴' },
+              { no: '03', title: '真实财商课', desc: '真实利率储蓄 · 模拟基金波动 · 信用借贷启蒙' },
+            ].map((item) => (
+              <div key={item.no} className="rounded-2xl border border-white/10 bg-white/[0.04] p-3">
+                <div className="text-[11px] font-bold tracking-widest text-amber-300/90" style={{ fontFamily: '"Orbitron", sans-serif' }}>
+                  {item.no}
+                </div>
+                <div className="mt-1 text-sm font-extrabold text-white">{item.title}</div>
+                <div className="mt-1 text-[11px] leading-relaxed text-slate-300/90">{item.desc}</div>
+              </div>
+            ))}
+          </div>
+
+          {/* 底部设计团队署名栏 */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/15 pt-3.5 text-xs text-slate-300/90">
+            <div className="flex items-center gap-2">
+              <span className="h-2 w-2 rounded-full bg-amber-400 shadow-[0_0_8px_#fbbf24]" />
+              <span>
+                设计团队：<b className="text-white">星愿筑梦小队</b>（翁宇阳 · 丁晓帆）｜ 浙江理工大学
+              </span>
+            </div>
+            <div className="text-[11px] text-slate-400">
+              Supabase 云端持久 · 电脑/手机双端自适应
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ==================== 右侧：极简轻奢登录 / 注册工作区 ==================== */}
+      <section className="relative flex flex-1 flex-col items-center justify-center bg-gradient-to-br from-[#fbfaf7] via-white to-[#f1f5f9] px-5 py-10 sm:px-10 lg:w-[44%] lg:px-12">
+        <div className="w-full max-w-md space-y-6">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h2
+                className="text-3xl font-extrabold tracking-tight text-slate-900"
+                style={{ fontFamily: '"Noto Serif SC", serif' }}
+              >
+                欢迎回到星愿屋
+              </h2>
+              <p className="mt-1 text-xs text-slate-500 sm:text-sm">
+                点选下方演示账号一键体验，或注册专属家庭成员开启成长之旅
+              </p>
+            </div>
+            <span
+              className="shrink-0 rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-[11px] font-bold text-indigo-700"
+              style={{ fontFamily: '"Orbitron", sans-serif' }}
+            >
+              CLOUD
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-slate-200/80 bg-slate-100/90 p-1">
+            <button
+              onClick={() => { setTab('login'); setErr(''); }}
+              className={`rounded-xl py-2.5 text-sm font-bold transition ${tab === 'login' ? 'bg-slate-900 text-white shadow' : 'text-slate-600 hover:text-slate-900'}`}
+            >
+              已有账号登录
+            </button>
+            <button
+              onClick={() => { setTab('register'); setErr(''); }}
+              className={`rounded-xl py-2.5 text-sm font-bold transition ${tab === 'register' ? 'bg-slate-900 text-white shadow' : 'text-slate-600 hover:text-slate-900'}`}
+            >
+              新成员注册
+            </button>
+          </div>
+
+          {tab === 'login' ? (
+            <div className="space-y-3.5">
               <div>
-                <label className="mb-1 block text-xs font-bold text-slate-600">登录账号</label>
-                <input className="input" placeholder="如 xiaohua" value={account} onChange={(e) => setAccount(e.target.value)} />
+                <label className="mb-1 block text-xs font-bold text-slate-600">登录账号 / 6 位数字 ID</label>
+                <input className="input bg-white" placeholder="请输入用户名或 6 位数 ID" value={account} onChange={(e) => setAccount(e.target.value)} />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-bold text-slate-600">显示昵称</label>
-                <input className="input" placeholder="如 小花" value={name} onChange={(e) => setName(e.target.value)} />
+                <label className="mb-1 block text-xs font-bold text-slate-600">登录密码</label>
+                <div className="flex items-center gap-2">
+                  <KeyRound className="h-5 w-5 shrink-0 text-slate-400" />
+                  <input className="input bg-white" type="password" placeholder="请输入密码" value={password} onChange={(e) => setPassword(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && submitLogin()} />
+                </div>
+              </div>
+              {err && <div className="rounded-xl bg-rose-50 p-2.5 text-sm text-rose-600">{err}</div>}
+              <button disabled={busy} onClick={submitLogin} className="btn mt-1 w-full bg-gradient-to-r from-slate-900 via-indigo-900 to-amber-600 py-3.5 text-white font-bold shadow-lg hover:opacity-95">
+                <LogIn className="h-4 w-4" />推开星愿之门 · 立即进入
+              </button>
+
+              {/* 演示账号备忘备注（点击任意账号可一键填入） */}
+              <div className="mt-4 rounded-2xl border border-slate-200/80 bg-white p-3.5 text-xs text-slate-600 shadow-sm">
+                <div className="mb-2.5 flex items-center justify-between font-bold text-slate-800">
+                  <span>💡 演示体验账号（点击一键填入）</span>
+                  <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-extrabold text-amber-800">统一密码：1234</span>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {[
+                    { acc: 'xiaoming', label: '👦 孩子 · 小明' },
+                    { acc: 'mama', label: '👩 父母 · 妈妈' },
+                    { acc: 'baba', label: '👨 父母 · 爸爸' },
+                    { acc: 'nainai', label: '👵 长辈 · 奶奶' },
+                    { acc: 'yeye', label: '👴 长辈 · 爷爷' },
+                    { acc: 'xiaohong', label: '👧 好友 · 小红' },
+                    { acc: 'xiaogang', label: '🧒 好友 · 小刚' },
+                    { acc: 'admin', label: '🧑‍💼 管理员 · 爸爸' },
+                  ].map((d) => (
+                    <button
+                      key={d.acc}
+                      type="button"
+                      onClick={() => { setAccount(d.acc); setPassword('1234'); setErr(''); }}
+                      className="flex items-center justify-between rounded-xl border border-slate-200/80 bg-slate-50/70 px-2.5 py-1.5 text-left transition hover:border-amber-400 hover:bg-amber-50/70"
+                    >
+                      <span className="font-bold text-slate-700">{d.label}</span>
+                      <span className="font-mono text-[10px] text-indigo-600">{d.acc}</span>
+                    </button>
+                  ))}
+                </div>
+                <div className="mt-2 text-[10px] text-slate-400">
+                  其他好友：<code>xiaomei</code> / <code>xiaole</code> / <code>xiaotian</code>（密码 <code>1234</code>），均已预置真实互动与银行持仓。
+                </div>
               </div>
             </div>
-            <div>
-              <label className="mb-1 block text-xs font-bold text-slate-600">设置密码（至少 4 位）</label>
-              <input className="input" type="password" placeholder="请输入密码" value={password} onChange={(e) => setPassword(e.target.value)} />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-bold text-slate-600">选择成员角色</label>
+          ) : (
+            <div className="space-y-3">
               <div className="grid grid-cols-2 gap-2">
-                {ROLES.map((r) => (
-                  <button key={r.k} type="button" onClick={() => setRole(r.k)} className={`rounded-2xl border-2 p-2.5 text-left transition ${role === r.k ? 'border-indigo-500 bg-indigo-50' : 'border-slate-200 hover:bg-slate-50'}`}>
-                    <div className="text-sm font-bold">{r.icon} {r.label}</div>
-                    <div className="text-[11px] text-slate-500">{r.desc}</div>
-                  </button>
-                ))}
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-slate-600">登录账号</label>
+                  <input className="input bg-white" placeholder="如 xiaohua" value={account} onChange={(e) => setAccount(e.target.value)} />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-slate-600">显示昵称</label>
+                  <input className="input bg-white" placeholder="如 小花" value={name} onChange={(e) => setName(e.target.value)} />
+                </div>
               </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-600">设置密码（至少 4 位）</label>
+                <input className="input bg-white" type="password" placeholder="请输入密码" value={password} onChange={(e) => setPassword(e.target.value)} />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-600">选择成员角色</label>
+                <div className="grid grid-cols-2 gap-2">
+                  {ROLES.map((r) => (
+                    <button key={r.k} type="button" onClick={() => setRole(r.k)} className={`rounded-2xl border-2 p-2.5 text-left transition ${role === r.k ? 'border-slate-900 bg-amber-50/60' : 'border-slate-200 bg-white hover:bg-slate-50'}`}>
+                      <div className="text-sm font-bold text-slate-800">{r.icon} {r.label}</div>
+                      <div className="text-[11px] text-slate-500">{r.desc}</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {err && <div className="rounded-xl bg-rose-50 p-2.5 text-sm text-rose-600">{err}</div>}
+              <button disabled={busy} onClick={submitRegister} className="btn mt-1 w-full bg-gradient-to-r from-slate-900 via-indigo-900 to-amber-600 py-3.5 text-white font-bold shadow-lg">
+                <Sparkles className="h-4 w-4" />注册并开启专属星愿世界
+              </button>
             </div>
-            {err && <div className="rounded-xl bg-rose-50 p-2.5 text-sm text-rose-600">{err}</div>}
-            <button disabled={busy} onClick={submitRegister} className="btn mt-1 w-full bg-gradient-to-r from-emerald-500 to-sky-500 py-3 text-white font-bold shadow-lg">
-              <Sparkles className="h-4 w-4" />注册并开启专属世界
-            </button>
+          )}
+
+          <div className="text-center text-[11px] text-slate-400">
+            星愿积分屋 StarWish Bank v3.0 · 支持桌面与手机浏览器实时协同
           </div>
-        )}
-      </div>
+        </div>
+      </section>
     </div>
   );
 }
