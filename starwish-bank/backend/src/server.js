@@ -394,7 +394,7 @@ app.get('/api/auth/me', wrap(async (req) => {
   return { user: u, family, familyChildren, pendingFriends };
 }));
 
-// ---------- 邮箱验证码找回密码（接入 Resend / Brevo） ----------
+// ---------- 邮箱验证码找回密码（163 / QQ SMTP） ----------
 app.post('/api/auth/forgot-password', wrap(async (req) => {
   const b = req.body || {};
   const acc = str(b.account, '账号或邮箱', 100);
@@ -429,8 +429,8 @@ app.post('/api/auth/forgot-password', wrap(async (req) => {
     delivered: mailRes.delivered,
     sandboxCode: mailRes.delivered ? undefined : code,
     message: mailRes.delivered
-      ? `验证码已通过 ${mailRes.provider} 发送至 ${email}，请查收邮箱`
-      : `当前未配置 Resend/Brevo 密钥，已自动开启沙盒演示模式（验证码：${code}）`,
+      ? `验证码已发送至 ${email}，请查收邮箱`
+      : `当前未配置 163/QQ SMTP 环境变量，已自动开启沙盒演示模式（验证码：${code}）`,
   };
 }));
 

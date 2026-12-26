@@ -117,7 +117,7 @@ export function ForgotPasswordModal({
     <Modal open={open} onClose={onClose} title="📧 邮箱验证码找回密码">
       <div className="space-y-3.5 text-sm">
         <div className="rounded-2xl bg-sky-50 p-3 text-xs text-sky-800">
-          已接入 <b>163 / QQ 邮箱 SMTP</b> 真实发信（亦兼容 Resend / Brevo）；验证码将直达你的绑定邮箱，5~10 分钟内有效。
+          已接入 <b>163 邮箱 SMTP</b> 真实发信；验证码将直达你的绑定邮箱，5~10 分钟内有效。
         </div>
         {step === 1 ? (
           <>

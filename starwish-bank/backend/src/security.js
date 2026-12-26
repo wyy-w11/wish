@@ -1,4 +1,4 @@
-// 安全认证（scrypt 密码加盐哈希 + HS256 JWT）、163/QQ SMTP 与 Resend/Brevo 专业发信、Supabase Storage 拍照上传、新家庭分龄冷启动模板
+// 安全认证（scrypt 密码加盐哈希 + HS256 JWT）、163/QQ SMTP 真实发信、Supabase Storage 拍照上传、新家庭分龄冷启动模板
 const crypto = require('crypto');
 const dns = require('dns').promises;
 const nodemailer = require('nodemailer');
@@ -71,7 +71,7 @@ function verifyJwt(token) {
   }
 }
 
-// ---------- 3. 专业发信服务（优先 163/QQ SMTP，其次 Resend / Brevo，未配置时自动走沙盒模式） ----------
+// ---------- 3. 163 / QQ 邮箱 SMTP 真实发信（未配置 SMTP_USER/SMTP_PASS 时自动走沙盒演示模式） ----------
 function getSmtpConfig() {
   const user = (process.env.SMTP_USER || '').trim();
   const pass = (process.env.SMTP_PASS || '').trim();
@@ -120,71 +120,6 @@ async function sendEmail({ to, subject, html, text }) {
     } catch (e) {
       console.error('[mail][smtp] 发送失败:', e.message);
       throw new Error(`邮箱发信失败：${e.message}`);
-    }
-  }
-
-  const resendKey = (process.env.RESEND_API_KEY || '').trim();
-  const brevoKey = (process.env.BREVO_API_KEY || '').trim();
-  const fromEmail = process.env.MAIL_FROM || 'StarWish Bank <onboarding@resend.dev>';
-
-  if (resendKey) {
-    const r = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from: fromEmail, to: [to], subject, html, text }),
-    });
-    if (!r.ok) {
-      const errText = await r.text();
-      console.error('[mail][resend] 发送失败:', errText);
-      return { delivered: false, provider: 'resend', error: errText };
-    }
-    return { delivered: true, provider: 'resend' };
-  }
-
-  if (brevoKey) {
-    const r = await fetch('https://api.brevo.com/v3/smtp/email', {
-      method: 'POST',
-      headers: { 'api-key': brevoKey, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        sender: { name: '星愿积分屋 StarWish Bank', email: process.env.BREVO_SENDER || 'noreply@starwish.app' },
-        to: [{ email: to }],
-        subject,
-        htmlContent: html,
-        textContent: text,
-      }),
-    });
-    if (!r.ok) {
-      const errText = await r.text();
-      console.error('[mail][brevo] 发送失败:', errText);
-      return { delivered: false, provider: 'brevo', error: errText };
-    }
-    return { delivered: true, provider: 'Brevo' };
-  }
-
-  const smtpUser = (process.env.SMTP_USER || '').trim();
-  const smtpPass = (process.env.SMTP_PASS || '').trim();
-  if (smtpUser && smtpPass) {
-    try {
-      const nodemailer = require('nodemailer');
-      const smtpHost = (process.env.SMTP_HOST || 'smtp.163.com').trim();
-      const smtpPort = Number(process.env.SMTP_PORT || 465);
-      const transporter = nodemailer.createTransport({
-        host: smtpHost,
-        port: smtpPort,
-        secure: smtpPort === 465,
-        auth: { user: smtpUser, pass: smtpPass },
-      });
-      await transporter.sendMail({
-        from: `"星愿积分屋 StarWish Bank" <${smtpUser}>`,
-        to,
-        subject,
-        text,
-        html,
-      });
-      return { delivered: true, provider: `SMTP (${smtpHost})` };
-    } catch (err) {
-      console.error('[mail][smtp] 发送失败:', err.message);
-      return { delivered: false, provider: 'smtp', error: err.message };
     }
   }
 
