@@ -71,7 +71,7 @@ function verifyJwt(token) {
   }
 }
 
-// ---------- 3. 163 / QQ 邮箱 SMTP 真实发信（未配置 SMTP_USER/SMTP_PASS 时自动走沙盒演示模式） ----------
+// ---------- 3. 邮件真实发信（优先 Brevo HTTPS 443 端口适配 Render 免费版，其次 163 / QQ SMTP） ----------
 function getSmtpConfig() {
   const user = (process.env.SMTP_USER || '').trim();
   const pass = (process.env.SMTP_PASS || '').trim();
@@ -81,7 +81,7 @@ function getSmtpConfig() {
 }
 
 function isSmtpReady() {
-  return getSmtpConfig().ready;
+  return Boolean((process.env.BREVO_API_KEY || '').trim()) || getSmtpConfig().ready;
 }
 
 async function getSmtpTransporter() {
@@ -106,6 +106,35 @@ async function getSmtpTransporter() {
 }
 
 async function sendEmail({ to, subject, html, text }) {
+  const brevoKey = (process.env.BREVO_API_KEY || '').trim();
+  if (brevoKey) {
+    const senderEmail = (process.env.BREVO_SENDER || process.env.SMTP_USER || '').trim();
+    if (!senderEmail) {
+      throw new Error('已配置 BREVO_API_KEY，但尚未设置 BREVO_SENDER 发件人邮箱');
+    }
+    const r = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: {
+        'api-key': brevoKey,
+        'Content-Type': 'application/json',
+        accept: 'application/json',
+      },
+      body: JSON.stringify({
+        sender: { name: '星愿积分屋 StarWish Bank', email: senderEmail },
+        to: [{ email: to }],
+        subject,
+        htmlContent: html,
+        textContent: text,
+      }),
+    });
+    if (!r.ok) {
+      const errText = await r.text();
+      console.error('[mail][brevo] 发送失败:', errText);
+      throw new Error(`Brevo 发信失败 (${r.status})：${errText.slice(0, 160)}`);
+    }
+    return { delivered: true, provider: 'brevo-https' };
+  }
+
   const smtp = await getSmtpTransporter();
   if (smtp) {
     try {
