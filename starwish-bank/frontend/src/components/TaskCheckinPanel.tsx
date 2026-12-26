@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { CheckCircle2, Clock, Send, ShieldCheck, XCircle, Zap } from 'lucide-react';
-import { api } from '../api';
+import { Camera, CheckCircle2, Clock, Send, ShieldCheck, X, XCircle, Zap } from 'lucide-react';
+import { api, uploadImageFile } from '../api';
 import type { Task } from '../types';
 import { CATEGORY_META } from '../theme';
 import { Card, Empty, SectionTitle, celebrate, timeAgo, useApi, useApp } from './common';
@@ -13,6 +13,7 @@ interface CheckinItem {
   category: string;
   points: number;
   note: string;
+  proof_image_url?: string | null;
   status: 'auto_approved' | 'pending' | 'approved' | 'rejected';
   reviewer_name?: string | null;
   review_comment?: string | null;
@@ -30,11 +31,29 @@ export default function TaskCheckinPanel({ roleMode }: { roleMode: 'child' | 'pa
   const checkins = useApi<CheckinRes>('/checkins');
   const [selectedTaskId, setSelectedTaskId] = useState<number | null>(null);
   const [note, setNote] = useState('');
+  const [proofUrl, setProofUrl] = useState<string>('');
+  const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const threshold = checkins.data?.autoApproveThreshold ?? 6;
   const items = checkins.data?.items || [];
   const pendingItems = items.filter((i) => i.status === 'pending');
+
+  const onPickPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploading(true);
+    try {
+      const url = await uploadImageFile(file, 'checkins');
+      setProofUrl(url);
+      toast('📸 打卡凭证照片已上传至云端！', 'success');
+    } catch (err) {
+      toast((err as Error).message, 'error');
+    } finally {
+      setUploading(false);
+      e.target.value = '';
+    }
+  };
 
   const submitCheckin = async () => {
     const t = (tasks.data || []).find((x) => x.id === selectedTaskId);
@@ -44,6 +63,7 @@ export default function TaskCheckinPanel({ roleMode }: { roleMode: 'child' | 'pa
       const r = await api.post<{ autoApproved: boolean; balance: number }>('/checkins', {
         taskId: t.id,
         note: note.trim() || undefined,
+        proofImageUrl: proofUrl || undefined,
       });
       if (r.autoApproved) {
         celebrate(true);
@@ -53,6 +73,7 @@ export default function TaskCheckinPanel({ roleMode }: { roleMode: 'child' | 'pa
         toast(`🔍 高分任务「${t.name}」已提交给父母待办审核，通过后 +${t.points} 分入账！`, 'info');
       }
       setNote('');
+      setProofUrl('');
       setSelectedTaskId(null);
       refresh();
     } catch (e) {
@@ -130,10 +151,21 @@ export default function TaskCheckinPanel({ roleMode }: { roleMode: 'child' | 'pa
               value={note}
               onChange={(e) => setNote(e.target.value)}
             />
-            <button disabled={busy || !selectedTaskId} onClick={submitCheckin} className="btn bg-gradient-to-r from-sky-500 to-emerald-500 text-white shadow">
+            <label className="btn cursor-pointer bg-white border border-sky-200 text-sky-700 hover:bg-sky-50">
+              <Camera className="h-4 w-4" /> {uploading ? '上传中…' : proofUrl ? '重拍凭证' : '拍照凭证'}
+              <input type="file" accept="image/*" capture="environment" className="hidden" disabled={uploading} onChange={onPickPhoto} />
+            </label>
+            <button disabled={busy || uploading || !selectedTaskId} onClick={submitCheckin} className="btn bg-gradient-to-r from-sky-500 to-emerald-500 text-white shadow">
               <Send className="h-4 w-4" /> 提交打卡
             </button>
           </div>
+          {proofUrl && (
+            <div className="flex items-center gap-3 rounded-2xl border border-emerald-200 bg-white p-2">
+              <img src={proofUrl} alt="打卡凭证预览" className="h-14 w-14 rounded-xl object-cover" />
+              <div className="flex-1 text-xs text-emerald-700 font-bold">✅ 实拍凭证已上传至 Supabase 云存储，提交后父母可直接查看大图审核</div>
+              <button type="button" onClick={() => setProofUrl('')} className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-500"><X className="h-4 w-4" /></button>
+            </div>
+          )}
         </div>
       )}
 
@@ -152,7 +184,13 @@ export default function TaskCheckinPanel({ roleMode }: { roleMode: 'child' | 'pa
                         {it.task_name}
                         <span className="rounded-full bg-amber-500 px-2 py-0.5 text-xs font-extrabold text-white">+{it.points} 分</span>
                       </div>
-                      <div className="text-xs text-slate-600">小明汇报：“{it.note}” · {timeAgo(it.created_at)}</div>
+                      <div className="text-xs text-slate-600">汇报：“{it.note}” · {timeAgo(it.created_at)}</div>
+                      {it.proof_image_url && (
+                        <a href={it.proof_image_url} target="_blank" rel="noreferrer" className="mt-1.5 inline-flex items-center gap-2 rounded-xl border border-amber-200 bg-white p-1 pr-2.5 text-[11px] font-bold text-sky-700 hover:bg-sky-50">
+                          <img src={it.proof_image_url} alt="作业凭证" className="h-10 w-10 rounded-lg object-cover" />
+                          点击查看实拍凭证照片 ↗
+                        </a>
+                      )}
                     </div>
                   </div>
                   <div className="flex gap-2">
@@ -177,7 +215,13 @@ export default function TaskCheckinPanel({ roleMode }: { roleMode: 'child' | 'pa
         ) : (
           items.slice(0, 10).map((it) => (
             <div key={it.id} className="flex items-center gap-3 rounded-2xl bg-slate-50 px-3 py-2 text-xs">
-              <span className="text-xl">{it.task_icon || '⭐'}</span>
+              {it.proof_image_url ? (
+                <a href={it.proof_image_url} target="_blank" rel="noreferrer" title="查看实拍凭证">
+                  <img src={it.proof_image_url} alt="凭证" className="h-10 w-10 rounded-xl object-cover border border-slate-200" />
+                </a>
+              ) : (
+                <span className="text-xl">{it.task_icon || '⭐'}</span>
+              )}
               <div className="min-w-0 flex-1">
                 <div className="truncate font-bold text-slate-800">
                   {it.task_name} <span className="text-amber-600">+{it.points}分</span>

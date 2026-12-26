@@ -3,7 +3,9 @@ const fs = require('fs');
 const path = require('path');
 const express = require('express');
 const cors = require('cors');
+const nodemailer = require('nodemailer');
 const db = require('./db');
+const sec = require('./security');
 
 const PORT = Number(process.env.PORT || 3001);
 const CATEGORIES = ['学习习惯', '家务劳动', '运动健康', '早睡早起'];
@@ -18,7 +20,7 @@ const ROLE_AVATARS = {
 
 const app = express();
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '6mb' }));
 
 // ---------- 工具函数 ----------
 class HttpError extends Error {
@@ -32,20 +34,40 @@ const wrap = (fn) => async (req, res, next) => {
     next(e);
   }
 };
-const USER_FIELDS = 'id, uid_code, username, name, role, avatar, bio, family_id, relation, is_family_admin, senior_mode, show_buildings';
+const USER_FIELDS = 'id, uid_code, username, name, role, avatar, bio, email, family_id, relation, is_family_admin, senior_mode, show_buildings';
 async function getUser(id) {
   return db.get(`SELECT ${USER_FIELDS} FROM users WHERE id = ?`, [Number(id)]);
 }
+function extractAuthUserId(req) {
+  const authHeader = req && req.header ? req.header('authorization') : null;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const payload = sec.verifyJwt(authHeader.slice(7).trim());
+    if (!payload || !payload.uid) throw new HttpError(401, '登录凭证无效或已过期，请重新登录');
+    return Number(payload.uid);
+  }
+  const legacyId = req && req.header ? req.header('x-user-id') : null;
+  return legacyId ? Number(legacyId) : null;
+}
+async function resolveFamilyId(req) {
+  const uid = extractAuthUserId(req);
+  if (!uid) return 1;
+  const u = await getUser(uid);
+  return u && u.family_id ? Number(u.family_id) : 1;
+}
 async function resolveChildId(req) {
-  const viewerId = req && req.header ? req.header('x-user-id') : null;
-  if (!viewerId) return CHILD_ID;
-  const u = await getUser(viewerId);
+  const uid = extractAuthUserId(req);
+  if (!uid) return CHILD_ID;
+  const u = await getUser(uid);
   if (!u) return CHILD_ID;
   if (u.role === 'child') return Number(u.id);
-  if (u.family_id) {
-    const famChild = await db.get(`SELECT id FROM users WHERE family_id = ? AND role = 'child' ORDER BY id LIMIT 1`, [u.family_id]);
-    if (famChild) return Number(famChild.id);
+  const famId = u.family_id ? Number(u.family_id) : 1;
+  const reqChildId = req && req.header ? Number(req.header('x-child-id') || 0) : 0;
+  if (reqChildId > 0) {
+    const target = await db.get(`SELECT id FROM users WHERE id = ? AND family_id = ? AND role = 'child'`, [reqChildId, famId]);
+    if (target) return Number(target.id);
   }
+  const famChild = await db.get(`SELECT id FROM users WHERE family_id = ? AND role = 'child' ORDER BY id LIMIT 1`, [famId]);
+  if (famChild) return Number(famChild.id);
   return CHILD_ID;
 }
 function roleLabel(r) {
@@ -55,7 +77,7 @@ function isAdminUser(u) {
   return Boolean(u && (u.role === 'admin' || Number(u.is_family_admin) === 1));
 }
 async function actor(req, ...roles) {
-  const id = req.header('x-user-id');
+  const id = extractAuthUserId(req);
   if (!id) throw new HttpError(401, '请先登录账号');
   const u = await getUser(id);
   if (!u) throw new HttpError(401, '用户不存在，请重新登录');
@@ -71,7 +93,9 @@ async function audit(u, action, type, detail = '') {
     [u.id, u.name, u.role, action, type, detail, db.now()]
   );
 }
-async function setting(key, def) {
+async function setting(key, def, familyId = 1) {
+  const fr = await db.get('SELECT value FROM family_settings WHERE family_id = ? AND key = ?', [Number(familyId || 1), key]);
+  if (fr) return fr.value;
   const r = await db.get('SELECT value FROM settings WHERE key = ?', [key]);
   return r ? r.value : def;
 }
@@ -208,14 +232,96 @@ async function grandparentQuota() {
   return { limit, used, remaining: Math.max(0, limit - used) };
 }
 
+// ---------- 邮箱 SMTP 验证码服务（163 / QQ 邮箱，统一走 sec.sendEmail） ----------
+function validEmail(v) {
+  const s = String(v || '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(s) || s.length > 100) {
+    throw new HttpError(400, '请输入有效的邮箱地址');
+  }
+  return s;
+}
+
+async function verifyEmailCode(email, code, purpose) {
+  const c = String(code || '').trim();
+  if (!/^\d{6}$/.test(c)) throw new HttpError(400, '请输入 6 位数字邮箱验证码');
+  const row = await db.get(
+    `SELECT * FROM email_verifications WHERE email = ? AND purpose = ? AND used = 0 ORDER BY id DESC LIMIT 1`,
+    [email, purpose]
+  );
+  if (!row || row.code !== c) throw new HttpError(400, '邮箱验证码错误，请核对邮件中的 6 位数字');
+  if (row.expires_at < db.now()) throw new HttpError(400, '验证码已过期（超过 5 分钟），请重新获取');
+  await db.run('UPDATE email_verifications SET used = 1 WHERE id = ?', [row.id]);
+}
+
 // ---------- 认证、注册与老年模式 ----------
-app.get('/api/health', wrap(async () => ({ ok: true, db: db.getMode(), time: db.now() })));
+app.get('/api/health', wrap(async () => ({ ok: true, db: db.getMode(), smtp: sec.isSmtpReady(), time: db.now() })));
+
+app.post('/api/auth/send-code', wrap(async (req) => {
+  const b = req.body || {};
+  const email = validEmail(b.email);
+  const purpose = b.purpose === 'reset' ? 'reset' : 'register';
+
+  const existingUser = await db.get('SELECT id FROM users WHERE lower(email) = ?', [email]);
+  if (purpose === 'register' && existingUser) {
+    throw new HttpError(409, '该邮箱已绑定过账号，请直接登录或使用找回密码');
+  }
+  if (purpose === 'reset' && !existingUser) {
+    throw new HttpError(404, '未找到绑定该邮箱的账号，请核对邮箱地址');
+  }
+
+  // 60 秒防刷冷却
+  const last = await db.get(
+    `SELECT created_at FROM email_verifications WHERE email = ? AND purpose = ? ORDER BY id DESC LIMIT 1`,
+    [email, purpose]
+  );
+  if (last) {
+    const diffMs = Date.now() - new Date(last.created_at.replace(' ', 'T')).getTime();
+    if (diffMs >= 0 && diffMs < 60 * 1000) {
+      throw new HttpError(429, `发送过于频繁，请 ${Math.ceil((60000 - diffMs) / 1000)} 秒后再试`);
+    }
+  }
+
+  const code = String(100000 + Math.floor(Math.random() * 900000));
+  const nowDate = new Date();
+  const expiresAt = db.fmt(new Date(nowDate.getTime() + 5 * 60 * 1000));
+  await db.run(
+    'INSERT INTO email_verifications (email, code, purpose, expires_at, used, created_at) VALUES (?,?,?,?,0,?)',
+    [email, code, purpose, expiresAt, db.fmt(nowDate)]
+  );
+
+  const actionLabel = purpose === 'reset' ? '重置密码' : '新成员注册';
+  const mailRes = await sec.sendEmail({
+    to: email,
+    subject: `【星愿积分屋】您的${actionLabel}验证码：${code}`,
+    text: `您好！您正在进行星愿积分屋${actionLabel}，您的 6 位邮箱验证码为：${code}（5 分钟内有效，请勿泄露）。`,
+    html: `
+      <div style="font-family:'Microsoft YaHei',sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:16px;background:#fafcff;">
+        <h2 style="margin:0 0 8px;color:#0f172a;">✨ 星愿积分屋（StarWish Bank）</h2>
+        <p style="color:#475569;font-size:14px;">您好！您正在进行<b>${actionLabel}</b>操作，您的 6 位邮箱验证码为：</p>
+        <div style="margin:20px 0;padding:16px;text-align:center;font-size:32px;font-weight:900;letter-spacing:8px;color:#1e3a8a;background:#eff6ff;border-radius:12px;border:1px dashed #60a5fa;">
+          ${code}
+        </div>
+        <p style="color:#64748b;font-size:12px;">验证码 <b>5 分钟内有效</b>，请勿泄露给他人。如非本人操作，请忽略此邮件。</p>
+      </div>
+    `,
+  });
+  return {
+    ok: true,
+    delivered: mailRes.delivered,
+    provider: mailRes.provider,
+    sandboxCode: mailRes.delivered ? undefined : code,
+    message: mailRes.delivered
+      ? `验证码已发送至 ${email}，5 分钟内有效`
+      : `当前服务器未配置邮箱发信环境变量，沙盒测试验证码为 ${code}`,
+  };
+}));
 
 app.post('/api/auth/register', wrap(async (req, res) => {
   const b = req.body || {};
   const username = str(b.username, '登录账号', 30);
   const name = str(b.name || b.username, '昵称', 30);
   const password = str(b.password, '密码', 40);
+  const email = b.email ? validEmail(b.email) : null;
   const role = b.role;
   if (!['child', 'parent', 'grandparent', 'friend'].includes(role)) {
     throw new HttpError(400, '请选择有效角色：child(孩子) / parent(父母) / grandparent(长辈) / friend(好友)');
@@ -224,14 +330,21 @@ app.post('/api/auth/register', wrap(async (req, res) => {
   if (await db.get('SELECT id FROM users WHERE username = ?', [username])) {
     throw new HttpError(409, '该登录账号已被注册，请换一个账号名');
   }
+  if (email && (await db.get('SELECT id FROM users WHERE lower(email) = ?', [email]))) {
+    throw new HttpError(409, '该邮箱已被其他账号绑定，请更换邮箱或直接登录');
+  }
+  if (email && (sec.isSmtpReady() || b.verifyCode)) {
+    await verifyEmailCode(email, b.verifyCode, 'register');
+  }
   const uidCode = await genUniqueCode('users', 'uid_code');
   const avatar = (b.avatar || ROLE_AVATARS[role] || '🙂').toString().slice(0, 4);
   const seniorMode = role === 'grandparent' ? 1 : 0;
+  const hashedPwd = sec.hashPassword(password);
   const id = await db.transaction(async () => {
     const newId = (await db.run(
-      `INSERT INTO users (uid_code, username, name, role, avatar, password, bio, family_id, relation, is_family_admin, senior_mode)
-       VALUES (?,?,?,?,?,?,?,?,?,0,?)`,
-      [uidCode, username, name, role, avatar, password, `${roleLabel(role)}新成员`, null, roleLabel(role), seniorMode]
+      `INSERT INTO users (uid_code, username, name, role, avatar, password, bio, email, family_id, relation, is_family_admin, senior_mode)
+       VALUES (?,?,?,?,?,?,?,?,?,?,0,?)`,
+      [uidCode, username, name, role, avatar, hashedPwd, `${roleLabel(role)}新成员`, email, null, roleLabel(role), seniorMode]
     )).lastInsertRowid;
     if (role === 'friend' || role === 'child') {
       await db.run(
@@ -240,11 +353,13 @@ app.post('/api/auth/register', wrap(async (req, res) => {
       );
     }
     const u = await getUser(newId);
-    await audit(u, `新用户注册：${u.name}（ID: ${uidCode}）`, 'register', roleLabel(role));
+    await audit(u, `新用户注册：${u.name}（ID: ${uidCode}，scrypt 加密存储）`, 'register', roleLabel(role));
     return newId;
   });
+  const user = await getUser(id);
+  const token = sec.signJwt({ uid: user.id, role: user.role });
   res.status(201);
-  return getUser(id);
+  return { ...user, token };
 }));
 
 app.post('/api/auth/login', wrap(async (req) => {
@@ -252,22 +367,163 @@ app.post('/api/auth/login', wrap(async (req) => {
   let u = null;
   if (b.account !== undefined && String(b.account).trim()) {
     const acc = String(b.account).trim();
-    u = await db.get('SELECT * FROM users WHERE username = ? OR uid_code = ? OR name = ?', [acc, acc, acc]);
+    u = await db.get('SELECT * FROM users WHERE username = ? OR uid_code = ? OR name = ? OR email = ?', [acc, acc, acc, acc]);
   } else if (b.userId !== undefined) {
     u = await db.get('SELECT * FROM users WHERE id = ?', [Number(b.userId)]);
   }
-  if (!u || u.password !== String(b.password || '')) {
+  const check = u ? sec.verifyPassword(String(b.password || ''), u.password) : { ok: false, needsUpgrade: false };
+  if (!u || !check.ok) {
     throw new HttpError(401, '账号或密码错误，请核对后重试');
   }
-  await audit(u, `${u.name} 登录系统`, 'login', roleLabel(u.role));
-  return getUser(u.id);
+  if (check.needsUpgrade) {
+    await db.run('UPDATE users SET password = ? WHERE id = ?', [sec.hashPassword(String(b.password || '')), u.id]);
+  }
+  await audit(u, `${u.name} 登录系统（JWT 鉴权）`, 'login', roleLabel(u.role));
+  const safeUser = await getUser(u.id);
+  const token = sec.signJwt({ uid: safeUser.id, role: safeUser.role });
+  return { ...safeUser, token };
 }));
 
 app.get('/api/auth/me', wrap(async (req) => {
   const u = await actor(req);
   const family = u.family_id ? await db.get('SELECT * FROM families WHERE id = ?', [u.family_id]) : null;
+  const familyChildren = u.family_id
+    ? await db.all(`SELECT ${USER_FIELDS} FROM users WHERE family_id = ? AND role = 'child' ORDER BY id`, [u.family_id])
+    : [];
   const pendingFriends = Number((await db.get(`SELECT COUNT(*) AS c FROM friendships WHERE addressee_id = ? AND status = 'pending'`, [u.id])).c);
-  return { user: u, family, pendingFriends };
+  return { user: u, family, familyChildren, pendingFriends };
+}));
+
+// ---------- 邮箱验证码找回密码（接入 Resend / Brevo） ----------
+app.post('/api/auth/forgot-password', wrap(async (req) => {
+  const b = req.body || {};
+  const acc = str(b.account, '账号或邮箱', 100);
+  const u = await db.get('SELECT * FROM users WHERE username = ? OR uid_code = ? OR email = ?', [acc, acc, acc]);
+  if (!u) throw new HttpError(404, '未找到对应的用户账号');
+  const email = String(b.email || u.email || '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, '该账号未绑定邮箱，请输入有效的电子邮箱地址');
+  if (!u.email) {
+    await db.run('UPDATE users SET email = ? WHERE id = ?', [email, u.id]);
+  }
+  const code = String(100000 + Math.floor(Math.random() * 900000));
+  const nowDate = new Date();
+  const expiresAt = db.fmt(new Date(nowDate.getTime() + 10 * 60 * 1000));
+  await db.run(
+    'INSERT INTO email_codes (email, username, code, purpose, expires_at, used, created_at) VALUES (?,?,?,?,?,0,?)',
+    [email, u.username, code, 'reset_password', expiresAt, db.fmt(nowDate)]
+  );
+  const mailRes = await sec.sendEmail({
+    to: email,
+    subject: '【星愿积分屋】找回密码验证码',
+    text: `您好 ${u.name}，您的星愿积分屋找回密码验证码为：${code}（10 分钟内有效）。`,
+    html: `<div style="font-family:sans-serif;padding:20px;background:#f8fafc;border-radius:12px;">
+      <h2 style="color:#1e3a8a;">✦ 星愿积分屋 · 安全验证</h2>
+      <p>您好 <b>${u.name}</b>，您正在重置账号 <code>${u.username}</code> 的密码：</p>
+      <div style="font-size:28px;font-weight:bold;letter-spacing:6px;color:#d97706;padding:12px 0;">${code}</div>
+      <p style="color:#64748b;font-size:12px;">验证码 10 分钟内有效，如非本人操作请忽略本邮件。</p>
+    </div>`,
+  });
+  return {
+    ok: true,
+    provider: mailRes.provider,
+    delivered: mailRes.delivered,
+    sandboxCode: mailRes.delivered ? undefined : code,
+    message: mailRes.delivered
+      ? `验证码已通过 ${mailRes.provider} 发送至 ${email}，请查收邮箱`
+      : `当前未配置 Resend/Brevo 密钥，已自动开启沙盒演示模式（验证码：${code}）`,
+  };
+}));
+
+app.post('/api/auth/reset-password', wrap(async (req) => {
+  const b = req.body || {};
+  const acc = String(b.account || b.email || '').trim();
+  if (!acc) throw new HttpError(400, '请输入账号或邮箱');
+  const code = str(b.code || b.verifyCode, '6 位验证码', 10);
+  const newPassword = str(b.newPassword, '新密码', 40);
+  if (newPassword.length < 4) throw new HttpError(400, '新密码长度至少为 4 位');
+  const rec = await db.get(
+    'SELECT * FROM email_codes WHERE (username = ? OR email = ?) AND code = ? AND used = 0 ORDER BY id DESC LIMIT 1',
+    [acc, acc.toLowerCase(), code]
+  );
+  if (!rec) throw new HttpError(400, '验证码错误或已使用');
+  if (rec.expires_at < db.now()) throw new HttpError(400, '验证码已过期，请重新获取');
+  const u = await db.get('SELECT * FROM users WHERE username = ? OR email = ? ORDER BY id DESC LIMIT 1', [rec.username, rec.email]);
+  if (!u) throw new HttpError(404, '未找到对应账号');
+  await db.transaction(async () => {
+    await db.run('UPDATE users SET password = ? WHERE id = ?', [sec.hashPassword(newPassword), u.id]);
+    await db.run('UPDATE email_codes SET used = 1 WHERE id = ?', [rec.id]);
+    await audit(u, `${u.name} 通过邮箱验证码重置了密码`, 'config');
+  });
+  return { ok: true, message: '密码已重置并加密保存，请使用新密码登录' };
+}));
+
+// ---------- 儿童隐私合规：账号永久注销与个人数据一键清除 ----------
+app.delete('/api/auth/me', wrap(async (req) => {
+  const u = await actor(req);
+  const raw = await db.get('SELECT * FROM users WHERE id = ?', [u.id]);
+  const pwd = String((req.body || {}).password || '');
+  const check = sec.verifyPassword(pwd, raw.password);
+  if (!check.ok) throw new HttpError(401, '密码核验失败，无法注销账号');
+  if (u.id <= 11) {
+    throw new HttpError(400, '系统内置演示账号（ID 1~11）受保护不可注销；请使用新注册的个人账号测试一键注销与清除数据功能');
+  }
+  await db.transaction(async () => {
+    await db.run('DELETE FROM audit_logs WHERE actor_id = ?', [u.id]);
+    await db.run('DELETE FROM users WHERE id = ?', [u.id]);
+  });
+  return { ok: true, message: '账号及关联个人数据已永久清除' };
+}));
+
+// ---------- 真实拍照上传（Supabase Storage starwish-uploads） ----------
+app.post('/api/upload', wrap(async (req) => {
+  const u = await actor(req);
+  const b = req.body || {};
+  if (!b.dataUrl) throw new HttpError(400, '请选择要上传的图片');
+  const url = await sec.uploadImageToStorage(b.dataUrl, b.folder || `family-${u.family_id || 1}`);
+  return { ok: true, url };
+}));
+
+// ---------- 新家庭分龄冷启动模板（幼儿园 / 小学低年级 / 小学高年级） ----------
+app.get('/api/family/templates', wrap(async () => Object.values(sec.AGE_TEMPLATES).map((t) => ({
+  id: t.id, name: t.name, icon: t.icon, desc: t.desc,
+  autoApproveThreshold: t.autoApproveThreshold,
+  taskCount: t.tasks.length, giftCount: t.gifts.length, coopCount: t.coops.length,
+}))));
+
+app.post('/api/family/apply-template', wrap(async (req) => {
+  const u = await actor(req);
+  if (!u.family_id) throw new HttpError(400, '请先创建或加入一个家庭，再导入分龄成长模板');
+  const tpl = sec.AGE_TEMPLATES[String((req.body || {}).templateId || '')];
+  if (!tpl) throw new HttpError(400, '请选择有效的年龄段模板');
+  const famId = Number(u.family_id);
+  const t = db.now();
+  await db.transaction(async () => {
+    for (const tk of tpl.tasks) {
+      await db.run(
+        'INSERT INTO tasks (family_id, name, category, points, icon, description, active) VALUES (?,?,?,?,?,?,1)',
+        [famId, ...tk]
+      );
+    }
+    for (const g of tpl.gifts) {
+      await db.run(
+        'INSERT INTO gifts (family_id, name, type, cost, icon, image_url, description, stock, is_top_wish, active) VALUES (?,?,?,?,?,?,?,?,?,1)',
+        [famId, ...g]
+      );
+    }
+    for (const c of tpl.coops) {
+      await db.run(
+        `INSERT INTO coop_tasks (family_id, title, description, icon, base_points, double_points, partner_role, status) VALUES (?,?,?,?,?,?,?,'open')`,
+        [famId, ...c]
+      );
+    }
+    await db.run(
+      `INSERT INTO family_settings (family_id, key, value, label, updated_at) VALUES (?,?,?,?,?)
+       ON CONFLICT (family_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      [famId, 'auto_approve_threshold', String(tpl.autoApproveThreshold), '孩子主动打卡免审核最高分值（≤此分值秒入账）', t]
+    );
+    await audit(u, `为家庭导入分龄冷启动模板：${tpl.name}`, 'family', `${tpl.tasks.length}任务/${tpl.gifts.length}心愿`);
+  });
+  return { ok: true, template: tpl.name, message: `已为你的家庭一键导入「${tpl.name}」（${tpl.tasks.length} 项任务 + ${tpl.gifts.length} 个心愿 + ${tpl.coops.length} 项亲子协力）！` };
 }));
 
 app.put('/api/users/me/senior-mode', wrap(async (req) => {
@@ -577,11 +833,12 @@ app.post('/api/chat/rooms/:roomId/messages', wrap(async (req, res) => {
 // ---------- 孩子成长概览与流水（按当前登录孩子动态隔离） ----------
 app.get('/api/child/summary', wrap(async (req) => {
   const cid = await resolveChildId(req);
+  const fid = await resolveFamilyId(req);
   const child = await getUser(cid);
   const total = await totalEarned(cid);
   const bal = await balance(cid);
-  const top = (await db.get('SELECT * FROM gifts WHERE is_top_wish = 1 AND active = 1 ORDER BY id LIMIT 1')) ||
-    (await db.get('SELECT * FROM gifts WHERE active = 1 ORDER BY cost DESC LIMIT 1'));
+  const top = (await db.get('SELECT * FROM gifts WHERE family_id = ? AND is_top_wish = 1 AND active = 1 ORDER BY id LIMIT 1', [fid])) ||
+    (await db.get('SELECT * FROM gifts WHERE family_id = ? AND active = 1 ORDER BY cost DESC LIMIT 1', [fid]));
   const todayEarned = Number((await db.get(
     `SELECT COALESCE(SUM(delta),0) AS t FROM point_logs WHERE child_id = ? AND delta > 0 AND substr(created_at,1,10) = ?`,
     [cid, db.today()]
@@ -622,13 +879,14 @@ app.get('/api/logs', wrap(async (req) => {
 }));
 
 app.get('/api/stats/trend', wrap(async (req) => {
+  const cid = await resolveChildId(req);
   const days = Math.min(Number(req.query.days) || 14, 60);
   const rows = await db.all(
     `SELECT substr(created_at,1,10) AS d,
             SUM(CASE WHEN delta > 0 THEN delta ELSE 0 END) AS earned,
             SUM(CASE WHEN delta < 0 THEN -delta ELSE 0 END) AS spent
      FROM point_logs WHERE child_id = ? GROUP BY substr(created_at,1,10)`,
-    [CHILD_ID]
+    [cid]
   );
   const map = Object.fromEntries(rows.map((r) => [r.d, { earned: Number(r.earned), spent: Number(r.spent) }]));
   const out = [];
@@ -637,7 +895,7 @@ app.get('/api/stats/trend', wrap(async (req) => {
   const startKey = db.fmt(start).slice(0, 10);
   let running = Number((await db.get(
     'SELECT COALESCE(SUM(delta),0) AS b FROM point_logs WHERE child_id = ? AND substr(created_at,1,10) < ?',
-    [CHILD_ID, startKey]
+    [cid, startKey]
   )).b);
   for (let i = 0; i < days; i++) {
     const d = new Date(start); d.setDate(start.getDate() + i);
@@ -648,10 +906,16 @@ app.get('/api/stats/trend', wrap(async (req) => {
   }
   return out;
 }));
-app.get('/api/stats/categories', wrap(async () => categoryTotals()));
+app.get('/api/stats/categories', wrap(async (req) => categoryTotals(await resolveChildId(req))));
 
-// ---------- 任务 CRUD ----------
-app.get('/api/tasks', wrap(async (req) => db.all(`SELECT * FROM tasks ${req.query.all ? '' : 'WHERE active = 1'} ORDER BY category, id`)));
+// ---------- 任务 CRUD（按 family_id 强隔离） ----------
+app.get('/api/tasks', wrap(async (req) => {
+  const fid = await resolveFamilyId(req);
+  return db.all(
+    `SELECT * FROM tasks WHERE family_id = ? ${req.query.all ? '' : 'AND active = 1'} ORDER BY category, id`,
+    [fid]
+  );
+}));
 function validTask(b) {
   const category = str(b.category, '分类', 20);
   if (!CATEGORIES.includes(category)) throw new HttpError(400, `分类必须是：${CATEGORIES.join('/')}`);
@@ -659,16 +923,18 @@ function validTask(b) {
 }
 app.post('/api/tasks', wrap(async (req, res) => {
   const u = await actor(req, 'admin');
+  const fid = u.family_id || 1;
   const v = validTask(req.body || {});
-  const id = (await db.run('INSERT INTO tasks (name, category, points, icon, description, active) VALUES (?,?,?,?,?,?)', v)).lastInsertRowid;
+  const id = (await db.run('INSERT INTO tasks (name, category, points, icon, description, active, family_id) VALUES (?,?,?,?,?,?,?)', [...v, fid])).lastInsertRowid;
   await audit(u, `新增任务：${v[0]}（${v[1]} ${v[2]} 分）`, 'task');
   res.status(201);
   return db.get('SELECT * FROM tasks WHERE id = ?', [id]);
 }));
 app.put('/api/tasks/:id', wrap(async (req) => {
   const u = await actor(req, 'admin');
-  const old = await db.get('SELECT * FROM tasks WHERE id = ?', [Number(req.params.id)]);
-  if (!old) throw new HttpError(404, '任务不存在');
+  const fid = u.family_id || 1;
+  const old = await db.get('SELECT * FROM tasks WHERE id = ? AND family_id = ?', [Number(req.params.id), fid]);
+  if (!old) throw new HttpError(404, '任务不存在或无权修改');
   const v = validTask({ ...old, ...req.body });
   await db.run('UPDATE tasks SET name=?, category=?, points=?, icon=?, description=?, active=? WHERE id=?', [...v, old.id]);
   await audit(u, `修改任务：${v[0]}（${old.points} → ${v[2]} 分）`, 'task');
@@ -676,84 +942,96 @@ app.put('/api/tasks/:id', wrap(async (req) => {
 }));
 app.delete('/api/tasks/:id', wrap(async (req) => {
   const u = await actor(req, 'admin');
-  const old = await db.get('SELECT * FROM tasks WHERE id = ?', [Number(req.params.id)]);
-  if (!old) throw new HttpError(404, '任务不存在');
+  const fid = u.family_id || 1;
+  const old = await db.get('SELECT * FROM tasks WHERE id = ? AND family_id = ?', [Number(req.params.id), fid]);
+  if (!old) throw new HttpError(404, '任务不存在或无权删除');
   await db.run('DELETE FROM tasks WHERE id = ?', [old.id]);
   await audit(u, `删除任务：${old.name}`, 'task');
   return { ok: true, id: old.id };
 }));
 
-// ---------- 礼物 CRUD（含实物照片 image_url） ----------
+// ---------- 礼物 CRUD（含实物照片 image_url，按 family_id 强隔离） ----------
 app.get('/api/gifts', wrap(async (req) => {
   const cid = await resolveChildId(req);
+  const fid = await resolveFamilyId(req);
   const bal = await balance(cid);
-  const rows = await db.all(`SELECT * FROM gifts ${req.query.all ? '' : 'WHERE active = 1'} ORDER BY is_top_wish DESC, cost`);
+  const rows = await db.all(
+    `SELECT * FROM gifts WHERE family_id = ? ${req.query.all ? '' : 'AND active = 1'} ORDER BY is_top_wish DESC, cost`,
+    [fid]
+  );
   return rows.map((g) => ({ ...g, affordable: bal >= g.cost && g.stock > 0, progress: Math.min(100, Math.round((bal / g.cost) * 100)) }));
 }));
 function validGift(b) {
   if (!['toy', 'privilege'].includes(b.type)) throw new HttpError(400, '礼物类型必须是 toy（实物玩具）或 privilege（愿望特权）');
   return [
     str(b.name, '礼物名称', 40), b.type, intIn(b.cost, '所需积分', 1, 100000), (b.icon || '🎁').toString().slice(0, 4),
-    (b.image_url || '').toString().slice(0, 300),
+    (b.image_url || '').toString().slice(0, 500),
     (b.description || '').toString().slice(0, 200), intIn(b.stock ?? 99, '库存', 0, 9999), b.is_top_wish ? 1 : 0, b.active === 0 || b.active === false ? 0 : 1,
   ];
 }
 app.post('/api/gifts', wrap(async (req, res) => {
   const u = await actor(req, 'admin');
+  const fid = u.family_id || 1;
   const v = validGift(req.body || {});
-  if (v[7]) await db.run('UPDATE gifts SET is_top_wish = 0');
-  const id = (await db.run('INSERT INTO gifts (name, type, cost, icon, image_url, description, stock, is_top_wish, active) VALUES (?,?,?,?,?,?,?,?,?)', v)).lastInsertRowid;
+  if (v[7]) await db.run('UPDATE gifts SET is_top_wish = 0 WHERE family_id = ?', [fid]);
+  const id = (await db.run('INSERT INTO gifts (name, type, cost, icon, image_url, description, stock, is_top_wish, active, family_id) VALUES (?,?,?,?,?,?,?,?,?,?)', [...v, fid])).lastInsertRowid;
   await audit(u, `新增礼物：${v[0]}（${v[2]} 分）`, 'gift');
   res.status(201);
   return db.get('SELECT * FROM gifts WHERE id = ?', [id]);
 }));
 app.put('/api/gifts/:id', wrap(async (req) => {
   const u = await actor(req, 'admin');
-  const old = await db.get('SELECT * FROM gifts WHERE id = ?', [Number(req.params.id)]);
-  if (!old) throw new HttpError(404, '礼物不存在');
+  const fid = u.family_id || 1;
+  const old = await db.get('SELECT * FROM gifts WHERE id = ? AND family_id = ?', [Number(req.params.id), fid]);
+  if (!old) throw new HttpError(404, '礼物不存在或无权修改');
   const v = validGift({ ...old, ...req.body });
-  if (v[7]) await db.run('UPDATE gifts SET is_top_wish = 0 WHERE id <> ?', [old.id]);
+  if (v[7]) await db.run('UPDATE gifts SET is_top_wish = 0 WHERE family_id = ? AND id <> ?', [fid, old.id]);
   await db.run('UPDATE gifts SET name=?, type=?, cost=?, icon=?, image_url=?, description=?, stock=?, is_top_wish=?, active=? WHERE id=?', [...v, old.id]);
   await audit(u, `修改礼物：${v[0]}（${old.cost} → ${v[2]} 分）`, 'gift');
   return db.get('SELECT * FROM gifts WHERE id = ?', [old.id]);
 }));
 app.delete('/api/gifts/:id', wrap(async (req) => {
   const u = await actor(req, 'admin');
-  const old = await db.get('SELECT * FROM gifts WHERE id = ?', [Number(req.params.id)]);
-  if (!old) throw new HttpError(404, '礼物不存在');
+  const fid = u.family_id || 1;
+  const old = await db.get('SELECT * FROM gifts WHERE id = ? AND family_id = ?', [Number(req.params.id), fid]);
+  if (!old) throw new HttpError(404, '礼物不存在或无权删除');
   await db.run('DELETE FROM gifts WHERE id = ?', [old.id]);
   await audit(u, `删除礼物：${old.name}`, 'gift');
   return { ok: true, id: old.id };
 }));
 
-// ---------- 父母打分（自动推送至私聊框） ----------
+// ---------- 父母打分（按当前选中孩子隔离，自动推送至私聊框） ----------
 app.post('/api/scores', wrap(async (req, res) => {
   const u = await actor(req, 'parent', 'admin');
+  const fid = u.family_id || 1;
+  const cid = await resolveChildId(req);
+  const child = await getUser(cid);
   const b = req.body || {};
   const task = await db.get('SELECT * FROM tasks WHERE id = ? AND active = 1', [Number(b.taskId)]);
   if (!task) throw new HttpError(404, '任务不存在或已停用');
-  const max = Number(await setting('parent_max_task_points', '30'));
+  const max = Number(await setting('parent_max_task_points', '30', fid));
   const points = intIn(b.points ?? task.points, '分值', 1, max);
   const comment = (b.comment || '').toString().slice(0, 200);
   const log = await db.transaction(async () => {
     const id = (await db.run(
       `INSERT INTO point_logs (child_id, delta, type, category, task_id, description, comment, operator_id, created_at)
        VALUES (?,?,?,?,?,?,?,?,?)`,
-      [CHILD_ID, points, 'task', task.category, task.id, task.name, comment, u.id, db.now()]
+      [cid, points, 'task', task.category, task.id, task.name, comment, u.id, db.now()]
     )).lastInsertRowid;
-    await audit(u, `${u.name}为小明加 ${points} 分：${task.name}`, 'points', comment);
-    await pushDirectEvent(u.id, CHILD_ID, 'score', `${u.name}为你打分 +${points} 分：${task.name}`, { taskName: task.name, points, comment });
+    await audit(u, `${u.name}为${child?.name || '孩子'}加 ${points} 分：${task.name}`, 'points', comment);
+    await pushDirectEvent(u.id, cid, 'score', `${u.name}为你打分 +${points} 分：${task.name}`, { taskName: task.name, points, comment });
     return db.get('SELECT * FROM point_logs WHERE id = ?', [id]);
   });
   res.status(201);
-  return { log, balance: await balance() };
+  return { log, balance: await balance(cid) };
 }));
 
-// ---------- 礼物兑换与发奖（自动推送至私聊框） ----------
+// ---------- 礼物兑换与发奖（按孩子隔离，自动推送至私聊框） ----------
 app.get('/api/redemptions', wrap(async (req) => {
-  const params = [];
-  let where = '';
-  if (req.query.status) { where = 'WHERE r.status = ?'; params.push(req.query.status); }
+  const cid = await resolveChildId(req);
+  const params = [cid];
+  let where = 'WHERE r.child_id = ?';
+  if (req.query.status) { where += ' AND r.status = ?'; params.push(req.query.status); }
   return db.all(
     `SELECT r.*, g.icon, g.image_url, g.type, u.name AS fulfilled_by_name FROM redemptions r
      LEFT JOIN gifts g ON g.id = r.gift_id LEFT JOIN users u ON u.id = r.fulfilled_by
@@ -763,10 +1041,11 @@ app.get('/api/redemptions', wrap(async (req) => {
 }));
 app.post('/api/redemptions', wrap(async (req, res) => {
   const u = await actor(req, 'child');
+  const cid = u.id;
   const gift = await db.get('SELECT * FROM gifts WHERE id = ? AND active = 1', [Number((req.body || {}).giftId)]);
   if (!gift) throw new HttpError(404, '礼物不存在或已下架');
   if (gift.stock <= 0) throw new HttpError(409, '该礼物库存不足，请换一个心愿吧');
-  const bal = await balance();
+  const bal = await balance(cid);
   if (bal < gift.cost) {
     throw new HttpError(400, `积分不足：兑换「${gift.name}」需要 ${gift.cost} 分，当前仅有 ${bal} 分，还差 ${gift.cost - bal} 分`,
       { code: 'INSUFFICIENT_POINTS', need: gift.cost, balance: bal, short: gift.cost - bal });
@@ -775,12 +1054,12 @@ app.post('/api/redemptions', wrap(async (req, res) => {
     const t = db.now();
     await db.run(
       `INSERT INTO point_logs (child_id, delta, type, category, description, operator_id, created_at) VALUES (?,?,?,?,?,?,?)`,
-      [CHILD_ID, -gift.cost, 'redeem', '礼物兑换', `兑换心愿：${gift.name}`, u.id, t]
+      [cid, -gift.cost, 'redeem', '礼物兑换', `兑换心愿：${gift.name}`, u.id, t]
     );
     await db.run('UPDATE gifts SET stock = stock - 1 WHERE id = ?', [gift.id]);
     const id = (await db.run(
       `INSERT INTO redemptions (gift_id, child_id, gift_name, cost, status, created_at) VALUES (?,?,?,?, 'pending', ?)`,
-      [gift.id, CHILD_ID, gift.name, gift.cost, t]
+      [gift.id, cid, gift.name, gift.cost, t]
     )).lastInsertRowid;
     await audit(u, `${u.name}兑换心愿：${gift.name}（-${gift.cost} 分）`, 'redeem', '待父母兑现');
     const parent = await db.get(`SELECT id FROM users WHERE family_id = ? AND role = 'parent' ORDER BY id LIMIT 1`, [u.family_id]);
@@ -790,7 +1069,7 @@ app.post('/api/redemptions', wrap(async (req, res) => {
     return db.get('SELECT * FROM redemptions WHERE id = ?', [id]);
   });
   res.status(201);
-  return { redemption: r, balance: await balance() };
+  return { redemption: r, balance: await balance(cid) };
 }));
 app.post('/api/redemptions/:id/fulfill', wrap(async (req) => {
   const u = await actor(req, 'parent', 'admin');
@@ -930,57 +1209,79 @@ app.get('/api/friends/compare/:friendId', wrap(async (req) => {
   return { me, friend: f, dims, score: { me: meWins, friend: fWins }, verdict };
 }));
 
-// ---------- 系统设置、KPI 与审计 ----------
-app.get('/api/settings', wrap(async () => db.all('SELECT * FROM settings ORDER BY key')));
+// ---------- 系统设置、KPI 与审计（按 family_id 独立隔离） ----------
+app.get('/api/settings', wrap(async (req) => {
+  const fid = await resolveFamilyId(req);
+  const rows = await db.all('SELECT key, value, label, updated_at FROM family_settings WHERE family_id = ? ORDER BY key', [fid]);
+  if (rows.length) return rows;
+  return db.all('SELECT key, value, label, updated_at FROM settings ORDER BY key');
+}));
 app.put('/api/settings', wrap(async (req) => {
   const u = await actor(req, 'admin');
+  const fid = u.family_id || 1;
   const b = req.body || {};
   const changes = [];
+  async function upsertSetting(key, val, label) {
+    const t = db.now();
+    await db.run(
+      `INSERT INTO family_settings (family_id, key, value, label, updated_at) VALUES (?,?,?,?,?)
+       ON CONFLICT (family_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      [fid, key, String(val), label, t]
+    );
+    if (fid === 1) {
+      await db.run(
+        `INSERT INTO settings (key, value, label, updated_at) VALUES (?,?,?,?)
+         ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+        [key, String(val), label, t]
+      );
+    }
+  }
   if (b.grandparent_daily_bonus_limit !== undefined) {
     const v = intIn(b.grandparent_daily_bonus_limit, '爷爷奶奶每日加分上限', 0, 100);
-    await db.run('UPDATE settings SET value = ?, updated_at = ? WHERE key = ?', [String(v), db.now(), 'grandparent_daily_bonus_limit']);
+    await upsertSetting('grandparent_daily_bonus_limit', v, '爷爷奶奶每日宠爱加分上限');
     changes.push(`爷爷奶奶每日加分上限 = ${v}`);
   }
   if (b.parent_max_task_points !== undefined) {
     const v = intIn(b.parent_max_task_points, '父母单次打分上限', 1, 100);
-    await db.run('UPDATE settings SET value = ?, updated_at = ? WHERE key = ?', [String(v), db.now(), 'parent_max_task_points']);
+    await upsertSetting('parent_max_task_points', v, '父母单次打分最高分值');
     changes.push(`父母单次打分上限 = ${v}`);
   }
   if (b.family_name !== undefined) {
     const v = str(b.family_name, '家庭积分屋名称', 30);
-    await db.run('UPDATE settings SET value = ?, updated_at = ? WHERE key = ?', [v, db.now(), 'family_name']);
+    await upsertSetting('family_name', v, '家庭积分屋名称');
     changes.push(`家庭名称 = ${v}`);
   }
   if (b.auto_approve_threshold !== undefined) {
     const v = intIn(b.auto_approve_threshold, '任务免审核积分阈值', 0, 30);
-    await db.run(
-      `INSERT INTO settings (key, value, label, updated_at) VALUES ('auto_approve_threshold', ?, '孩子主动打卡免审核最高分值（≤此分值秒入账）', ?)
-       ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-      [String(v), db.now()]
-    );
+    await upsertSetting('auto_approve_threshold', v, '孩子主动打卡免审核最高分值（≤此分值秒入账）');
     changes.push(`任务免审核阈值 = ≤${v} 分`);
   }
   if (!changes.length) throw new HttpError(400, '没有可更新的参数');
   await audit(u, `修改系统规则：${changes.join('；')}`, 'config');
-  return db.all('SELECT * FROM settings ORDER BY key');
+  const rows = await db.all('SELECT key, value, label, updated_at FROM family_settings WHERE family_id = ? ORDER BY key', [fid]);
+  return rows.length ? rows : db.all('SELECT key, value, label, updated_at FROM settings ORDER BY key');
 }));
 
-app.get('/api/admin/kpi', wrap(async () => ({
-  balance: await balance(),
-  totalEarned: await totalEarned(),
-  weekEarned: Number((await db.get(
-    `SELECT COALESCE(SUM(delta),0) AS s FROM point_logs WHERE child_id = ? AND delta > 0 AND created_at >= ?`,
-    [CHILD_ID, db.fmt(new Date(Date.now() - 7 * 864e5))]
-  )).s),
-  activeTasks: Number((await db.get('SELECT COUNT(*) AS c FROM tasks WHERE active = 1')).c),
-  totalTasks: Number((await db.get('SELECT COUNT(*) AS c FROM tasks')).c),
-  gifts: Number((await db.get('SELECT COUNT(*) AS c FROM gifts WHERE active = 1')).c),
-  pendingRedemptions: Number((await db.get(`SELECT COUNT(*) AS c FROM redemptions WHERE status = 'pending'`)).c),
-  totalRedemptions: Number((await db.get('SELECT COUNT(*) AS c FROM redemptions')).c),
-  users: Number((await db.get('SELECT COUNT(*) AS c FROM users')).c),
-  auditCount: Number((await db.get('SELECT COUNT(*) AS c FROM audit_logs')).c),
-  todayActions: Number((await db.get('SELECT COUNT(*) AS c FROM audit_logs WHERE substr(created_at,1,10) = ?', [db.today()])).c),
-})));
+app.get('/api/admin/kpi', wrap(async (req) => {
+  const cid = await resolveChildId(req);
+  const fid = await resolveFamilyId(req);
+  return {
+    balance: await balance(cid),
+    totalEarned: await totalEarned(cid),
+    weekEarned: Number((await db.get(
+      `SELECT COALESCE(SUM(delta),0) AS s FROM point_logs WHERE child_id = ? AND delta > 0 AND created_at >= ?`,
+      [cid, db.fmt(new Date(Date.now() - 7 * 864e5))]
+    )).s),
+    activeTasks: Number((await db.get('SELECT COUNT(*) AS c FROM tasks WHERE family_id = ? AND active = 1', [fid])).c),
+    totalTasks: Number((await db.get('SELECT COUNT(*) AS c FROM tasks WHERE family_id = ?', [fid])).c),
+    gifts: Number((await db.get('SELECT COUNT(*) AS c FROM gifts WHERE family_id = ? AND active = 1', [fid])).c),
+    pendingRedemptions: Number((await db.get(`SELECT COUNT(*) AS c FROM redemptions WHERE child_id = ? AND status = 'pending'`, [cid])).c),
+    totalRedemptions: Number((await db.get('SELECT COUNT(*) AS c FROM redemptions WHERE child_id = ?', [cid])).c),
+    users: Number((await db.get('SELECT COUNT(*) AS c FROM users WHERE family_id = ?', [fid])).c),
+    auditCount: Number((await db.get('SELECT COUNT(*) AS c FROM audit_logs')).c),
+    todayActions: Number((await db.get('SELECT COUNT(*) AS c FROM audit_logs WHERE substr(created_at,1,10) = ?', [db.today()])).c),
+  };
+}));
 
 app.get('/api/audit', wrap(async (req) => {
   const where = [];
@@ -1111,12 +1412,13 @@ app.get('/api/bank/savings', wrap(async (req) => {
 
 app.post('/api/bank/savings', wrap(async (req, res) => {
   const u = await actor(req, 'child', 'parent', 'admin');
+  const cid = await resolveChildId(req);
   const b = req.body || {};
   const termDays = Number(b.termDays);
   const cfg = SAVINGS_PLANS[termDays];
   if (!cfg) throw new HttpError(400, '存款期限只能选 7 天、30 天或 90 天');
   const principal = intIn(b.principal, '存入积分', 20, 5000);
-  const bal = await balance();
+  const bal = await balance(cid);
   if (bal < principal) throw new HttpError(400, `可用余额不足（当前 ${bal} 分，无法存入 ${principal} 分）`);
   const expectedInterest = Math.max(1, Math.round(principal * cfg.rate));
   const nowDate = new Date();
@@ -1126,18 +1428,18 @@ app.post('/api/bank/savings', wrap(async (req, res) => {
     await db.run(
       `INSERT INTO point_logs (child_id, delta, type, category, description, comment, operator_id, created_at)
        VALUES (?,?,?,?,?,?,?,?)`,
-      [CHILD_ID, -principal, 'adjust', '星愿储蓄', `存入星愿定期存单（${termDays} 天，年化 ${cfg.annual}）`, `到期预计收益 +${expectedInterest} 分`, u.id, t]
+      [cid, -principal, 'adjust', '星愿储蓄', `存入星愿定期存单（${termDays} 天，年化 ${cfg.annual}）`, `到期预计收益 +${expectedInterest} 分`, u.id, t]
     );
     const id = (await db.run(
       `INSERT INTO savings_deposits (child_id, principal, term_days, interest_rate, expected_interest, status, created_at, matures_at)
        VALUES (?,?,?,?,?,'active',?,?)`,
-      [CHILD_ID, principal, termDays, cfg.rate, expectedInterest, t, db.fmt(maturesDate)]
+      [cid, principal, termDays, cfg.rate, expectedInterest, t, db.fmt(maturesDate)]
     )).lastInsertRowid;
     await audit(u, `开立定期存单 ${principal} 分（${termDays}天，预计利息 +${expectedInterest} 分）`, 'bank');
     return db.get('SELECT * FROM savings_deposits WHERE id = ?', [id]);
   });
   res.status(201);
-  return { deposit: dep, balance: await balance() };
+  return { deposit: dep, balance: await balance(cid) };
 }));
 
 app.post('/api/bank/savings/:id/settle', wrap(async (req) => {
@@ -1145,6 +1447,7 @@ app.post('/api/bank/savings/:id/settle', wrap(async (req) => {
   const dep = await db.get('SELECT * FROM savings_deposits WHERE id = ?', [Number(req.params.id)]);
   if (!dep) throw new HttpError(404, '存单不存在');
   if (dep.status === 'matured') throw new HttpError(409, '该笔存款已经结息取出啦');
+  const cid = Number(dep.child_id);
   const totalBack = Number(dep.principal) + Number(dep.expected_interest);
   await db.transaction(async () => {
     const t = db.now();
@@ -1152,11 +1455,11 @@ app.post('/api/bank/savings/:id/settle', wrap(async (req) => {
     await db.run(
       `INSERT INTO point_logs (child_id, delta, type, category, description, comment, operator_id, created_at)
        VALUES (?,?,?,?,?,?,?,?)`,
-      [CHILD_ID, totalBack, 'adjust', '星愿储蓄', `定期存单到期本息到账（本金 ${dep.principal} + 利息 ${dep.expected_interest}）`, '坚持到期拿满定期利息！', u.id, t]
+      [cid, totalBack, 'adjust', '星愿储蓄', `定期存单到期本息到账（本金 ${dep.principal} + 利息 ${dep.expected_interest}）`, '坚持到期拿满定期利息！', u.id, t]
     );
     await audit(u, `结算定期存单 #${dep.id}：返还 ${totalBack} 分（含利息 +${dep.expected_interest}）`, 'bank');
   });
-  return { ok: true, totalBack, balance: await balance() };
+  return { ok: true, totalBack, balance: await balance(cid) };
 }));
 
 app.post('/api/bank/savings/:id/early-withdraw', wrap(async (req) => {
@@ -1164,19 +1467,19 @@ app.post('/api/bank/savings/:id/early-withdraw', wrap(async (req) => {
   const dep = await db.get('SELECT * FROM savings_deposits WHERE id = ?', [Number(req.params.id)]);
   if (!dep) throw new HttpError(404, '存单不存在');
   if (dep.status === 'matured') throw new HttpError(409, '该笔存款已结清');
+  const cid = Number(dep.child_id);
   const principal = Number(dep.principal);
-  // 真实商业银行逻辑：定期提前支取不扣本金，按活期利率（0.35%，即 0 息）结算，损失定期利差
   await db.transaction(async () => {
     const t = db.now();
     await db.run(`UPDATE savings_deposits SET status = 'matured', expected_interest = 0, settled_at = ? WHERE id = ?`, [t, dep.id]);
     await db.run(
       `INSERT INTO point_logs (child_id, delta, type, category, description, comment, operator_id, created_at)
        VALUES (?,?,?,?,?,?,?,?)`,
-      [CHILD_ID, principal, 'adjust', '星愿储蓄', `定期存单提前支取（全额退还本金 ${principal} 分，按活期 0 息结算）`, '提前支取不扣本金，但会损失定期利息哦！', u.id, t]
+      [cid, principal, 'adjust', '星愿储蓄', `定期存单提前支取（全额退还本金 ${principal} 分，按活期 0 息结算）`, '提前支取不扣本金，但会损失定期利息哦！', u.id, t]
     );
     await audit(u, `提前支取存单 #${dep.id}：全额退本 ${principal} 分（按活期计息，放弃定期利息）`, 'bank');
   });
-  return { ok: true, back: principal, penalty: 0, balance: await balance() };
+  return { ok: true, back: principal, penalty: 0, balance: await balance(cid) };
 }));
 
 async function ensureDefaultFunds() {
@@ -1194,14 +1497,15 @@ async function ensureDefaultFunds() {
   }
 }
 
-app.get('/api/bank/overview', wrap(async () => {
+app.get('/api/bank/overview', wrap(async (req) => {
   await ensureDefaultFunds();
-  const bal = await balance();
-  const deposits = await db.all('SELECT * FROM savings_deposits WHERE child_id = ? ORDER BY status ASC, id DESC', [CHILD_ID]);
+  const cid = await resolveChildId(req);
+  const bal = await balance(cid);
+  const deposits = await db.all('SELECT * FROM savings_deposits WHERE child_id = ? ORDER BY status ASC, id DESC', [cid]);
   const activePrincipal = deposits.filter((d) => d.status === 'active').reduce((s, d) => s + Number(d.principal), 0);
   const totalEarnedInterest = deposits.filter((d) => d.status === 'matured').reduce((s, d) => s + Number(d.expected_interest), 0);
   const rawFunds = await db.all('SELECT * FROM bank_funds ORDER BY code ASC');
-  const holdings = await db.all('SELECT * FROM bank_holdings WHERE child_id = ?', [CHILD_ID]);
+  const holdings = await db.all('SELECT * FROM bank_holdings WHERE child_id = ?', [cid]);
   const hMap = Object.fromEntries(holdings.map((h) => [h.fund_code, h]));
 
   let fundMarketValue = 0;
@@ -1228,24 +1532,23 @@ app.get('/api/bank/overview', wrap(async () => {
     };
   });
 
-  const charityLogs = await db.all('SELECT * FROM bank_charity WHERE child_id = ? ORDER BY id DESC LIMIT 20', [CHILD_ID]);
+  const charityLogs = await db.all('SELECT * FROM bank_charity WHERE child_id = ? ORDER BY id DESC LIMIT 20', [cid]);
   const charityTotal = charityLogs.reduce((s, c) => s + Number(c.points), 0);
 
-  // 儿童个人信用分与小额助梦贷（严控额度 + 必须父母审批）
   const loans = await db.all(
     `SELECT l.*, u.name AS reviewer_name FROM bank_loans l
      LEFT JOIN users u ON u.id = l.reviewed_by
      WHERE l.child_id = ? ORDER BY CASE WHEN l.status IN ('pending_parent','active') THEN 0 ELSE 1 END, l.id DESC LIMIT 20`,
-    [CHILD_ID]
+    [cid]
   );
   const repaidCnt = loans.filter((l) => l.status === 'repaid').length;
   const rejectedCnt = loans.filter((l) => l.status === 'rejected').length;
   const activeLoan = loans.find((l) => l.status === 'active') || null;
   const pendingLoan = loans.find((l) => l.status === 'pending_parent') || null;
-  const streak = await streakDays();
+  const streak = await streakDays(cid);
   const creditScore = Math.max(300, Math.min(850, 650 + repaidCnt * 20 + Math.min(40, streak * 5) - rejectedCnt * 5));
   const creditTier = creditScore >= 750 ? '信用极好' : creditScore >= 650 ? '信用良好' : creditScore >= 600 ? '信用正常' : '需重建信用';
-  const earned = await totalEarned();
+  const earned = await totalEarned(cid);
   const creditLimit = Math.min(80, Math.max(20, Math.round(earned * 0.15)));
   const activeDebt = activeLoan ? Number(activeLoan.total_due) : 0;
 
@@ -1273,10 +1576,11 @@ app.get('/api/bank/overview', wrap(async () => {
 
 app.post('/api/bank/loans/apply', wrap(async (req, res) => {
   const u = await actor(req, 'child', 'admin');
+  const cid = await resolveChildId(req);
   const b = req.body || {};
-  const existing = await db.get(`SELECT id FROM bank_loans WHERE child_id = ? AND status IN ('pending_parent','active')`, [CHILD_ID]);
+  const existing = await db.get(`SELECT id FROM bank_loans WHERE child_id = ? AND status IN ('pending_parent','active')`, [cid]);
   if (existing) throw new HttpError(409, '同一时间最多只能有 1 笔在途或待审借款，严禁“以贷养贷”哦！');
-  const earned = await totalEarned();
+  const earned = await totalEarned(cid);
   const creditLimit = Math.min(80, Math.max(20, Math.round(earned * 0.15)));
   const principal = intIn(b.principal, '申请借款分值', 10, creditLimit);
   const termDays = [7, 14].includes(Number(b.termDays)) ? Number(b.termDays) : 7;
@@ -1288,7 +1592,7 @@ app.post('/api/bank/loans/apply', wrap(async (req, res) => {
   const id = (await db.run(
     `INSERT INTO bank_loans (child_id, principal, interest_rate, interest, total_due, purpose, term_days, status, created_at)
      VALUES (?,?,?,?,?,?,?,'pending_parent',?)`,
-    [CHILD_ID, principal, rate, interest, totalDue, purpose, termDays, db.now()]
+    [cid, principal, rate, interest, totalDue, purpose, termDays, db.now()]
   )).lastInsertRowid;
   await audit(u, `申请星愿助梦贷 ${principal} 分（待父母风控审批，预计应还 ${totalDue} 分）`, 'bank', purpose);
   await pushFamilyBroadcast(u.id, `💳 ${u.name}向星愿银行提交了小额助梦贷申请（借 ${principal} 分，需还 ${totalDue} 分），用途：“${purpose}”，请爸爸妈妈审核是否放款！`, 'system');
@@ -1301,6 +1605,7 @@ app.post('/api/bank/loans/:id/review', wrap(async (req) => {
   const loan = await db.get('SELECT * FROM bank_loans WHERE id = ?', [Number(req.params.id)]);
   if (!loan) throw new HttpError(404, '借款申请不存在');
   if (loan.status !== 'pending_parent') throw new HttpError(409, '该借款申请已审批');
+  const cid = Number(loan.child_id);
   const b = req.body || {};
   const approve = b.action !== 'reject';
   const comment = (b.comment || (approve ? '用途合理，批准小额周转，记得按时还款攒信用分！' : '建议先靠自己攒够积分再兑换，不轻易借钱哦！')).toString().trim().slice(0, 120);
@@ -1316,16 +1621,16 @@ app.post('/api/bank/loans/:id/review', wrap(async (req) => {
       await db.run(
         `INSERT INTO point_logs (child_id, delta, type, category, description, comment, operator_id, created_at)
          VALUES (?,?,?,?,?,?,?,?)`,
-        [CHILD_ID, Number(loan.principal), 'adjust', '星愿信贷', `星愿助梦贷放款 +${loan.principal} 分（到期应还 ${loan.total_due} 分）`, comment, u.id, t]
+        [cid, Number(loan.principal), 'adjust', '星愿信贷', `星愿助梦贷放款 +${loan.principal} 分（到期应还 ${loan.total_due} 分）`, comment, u.id, t]
       );
       await audit(u, `批准助梦贷 #${loan.id} 放款 +${loan.principal} 分`, 'bank', comment);
-      await pushDirectEvent(u.id, CHILD_ID, 'system', `🏦 ${u.name}批准了你的小额助梦贷 +${loan.principal} 分，记得在 ${dueAt.slice(0, 10)} 前偿还 ${loan.total_due} 分哦！`);
+      await pushDirectEvent(u.id, cid, 'system', `🏦 ${u.name}批准了你的小额助梦贷 +${loan.principal} 分，记得在 ${dueAt.slice(0, 10)} 前偿还 ${loan.total_due} 分哦！`);
     } else {
       await audit(u, `拒绝助梦贷 #${loan.id} 申请`, 'bank', comment);
-      await pushDirectEvent(u.id, CHILD_ID, 'system', `💬 ${u.name}暂未批准本次借款：“${comment}”`);
+      await pushDirectEvent(u.id, cid, 'system', `💬 ${u.name}暂未批准本次借款：“${comment}”`);
     }
   });
-  return { loan: await db.get('SELECT * FROM bank_loans WHERE id = ?', [loan.id]), balance: await balance() };
+  return { loan: await db.get('SELECT * FROM bank_loans WHERE id = ?', [loan.id]), balance: await balance(cid) };
 }));
 
 app.post('/api/bank/loans/:id/repay', wrap(async (req) => {
@@ -1333,7 +1638,8 @@ app.post('/api/bank/loans/:id/repay', wrap(async (req) => {
   const loan = await db.get('SELECT * FROM bank_loans WHERE id = ?', [Number(req.params.id)]);
   if (!loan) throw new HttpError(404, '借款记录不存在');
   if (loan.status !== 'active') throw new HttpError(409, '该笔借款无需还款');
-  const bal = await balance();
+  const cid = Number(loan.child_id);
+  const bal = await balance(cid);
   const totalDue = Number(loan.total_due);
   if (bal < totalDue) throw new HttpError(400, `活期余额不足：需偿还 ${totalDue} 分（含利息 ${loan.interest} 分），当前仅有 ${bal} 分`);
   await db.transaction(async () => {
@@ -1342,12 +1648,12 @@ app.post('/api/bank/loans/:id/repay', wrap(async (req) => {
     await db.run(
       `INSERT INTO point_logs (child_id, delta, type, category, description, comment, operator_id, created_at)
        VALUES (?,?,?,?,?,?,?,?)`,
-      [CHILD_ID, -totalDue, 'adjust', '星愿信贷', `按时结清星愿助梦贷 -${totalDue} 分（本金 ${loan.principal} + 利息 ${loan.interest}）`, '守信履约！个人信用分 +20', u.id, t]
+      [cid, -totalDue, 'adjust', '星愿信贷', `按时结清星愿助梦贷 -${totalDue} 分（本金 ${loan.principal} + 利息 ${loan.interest}）`, '守信履约！个人信用分 +20', u.id, t]
     );
     await audit(u, `结清星愿助梦贷 #${loan.id}（-${totalDue} 分），信用分 +20`, 'bank');
     await pushFamilyBroadcast(u.id, `🏅 ${u.name}按时还清了星愿银行借款（${totalDue} 分），守信履约，个人信用分 +20！`, 'system');
   });
-  return { ok: true, balance: await balance() };
+  return { ok: true, balance: await balance(cid) };
 }));
 
 app.post('/api/bank/funds/buy', wrap(async (req, res) => {
@@ -1582,14 +1888,19 @@ app.post('/api/gacha/logs/:id/fulfill', wrap(async (req) => {
   return db.get('SELECT * FROM gacha_logs WHERE id = ?', [row.id]);
 }));
 
-// ---------- v2 创新模块 4：亲子双人协力任务 ----------
-app.get('/api/coop', wrap(async () => db.all(
-  `SELECT c.*, u1.name AS requester_name, u2.name AS confirmer_name
-   FROM coop_tasks c
-   LEFT JOIN users u1 ON u1.id = c.requested_by
-   LEFT JOIN users u2 ON u2.id = c.confirmed_by
-   ORDER BY CASE WHEN c.status = 'pending_parent' THEN 0 WHEN c.status = 'open' THEN 1 ELSE 2 END, c.id`
-)));
+// ---------- v2 创新模块 4：亲子双人协力任务（按 family_id 强隔离） ----------
+app.get('/api/coop', wrap(async (req) => {
+  const fid = await resolveFamilyId(req);
+  return db.all(
+    `SELECT c.*, u1.name AS requester_name, u2.name AS confirmer_name
+     FROM coop_tasks c
+     LEFT JOIN users u1 ON u1.id = c.requested_by
+     LEFT JOIN users u2 ON u2.id = c.confirmed_by
+     WHERE c.family_id = ?
+     ORDER BY CASE WHEN c.status = 'pending_parent' THEN 0 WHEN c.status = 'open' THEN 1 ELSE 2 END, c.id`,
+    [fid]
+  );
+}));
 
 app.post('/api/coop/:id/request', wrap(async (req) => {
   const u = await actor(req, 'child', 'admin');
@@ -1949,9 +2260,11 @@ app.post('/api/negotiations/:id/accept', wrap(async (req) => {
   return { ok: true, finalCost: agreedPrice };
 }));
 
-// ---------- v3 创新模块 5：孩子主动任务打卡（低分免审秒入账 / 高分进父母待办审核） ----------
-app.get('/api/checkins', wrap(async () => {
-  const threshold = Number(await setting('auto_approve_threshold', '6'));
+// ---------- v3/v6 创新模块 5：孩子主动任务打卡（支持实拍凭证照片 + 按家庭阈值免审秒入账 / 高分进父母待办审核） ----------
+app.get('/api/checkins', wrap(async (req) => {
+  const cid = await resolveChildId(req);
+  const fid = await resolveFamilyId(req);
+  const threshold = Number(await setting('auto_approve_threshold', '6', fid));
   const items = await db.all(
     `SELECT c.*, u.name AS reviewer_name, t.icon AS task_icon
      FROM task_checkins c
@@ -1960,27 +2273,30 @@ app.get('/api/checkins', wrap(async () => {
      WHERE c.child_id = ?
      ORDER BY CASE WHEN c.status = 'pending' THEN 0 ELSE 1 END, c.id DESC
      LIMIT 30`,
-    [CHILD_ID]
+    [cid]
   );
   return { autoApproveThreshold: threshold, items };
 }));
 
 app.post('/api/checkins', wrap(async (req, res) => {
   const u = await actor(req, 'child', 'admin');
+  const cid = await resolveChildId(req);
+  const fid = await resolveFamilyId(req);
   const b = req.body || {};
   const task = await db.get('SELECT * FROM tasks WHERE id = ? AND active = 1', [Number(b.taskId)]);
   if (!task) throw new HttpError(404, '任务不存在或已停用');
   const note = (b.note || `我完成了「${task.name}」！`).toString().trim().slice(0, 160);
-  const threshold = Number(await setting('auto_approve_threshold', '6'));
+  const proofImageUrl = (b.proofImageUrl || '').toString().trim().slice(0, 500) || null;
+  const threshold = Number(await setting('auto_approve_threshold', '6', fid));
   const isAuto = Number(task.points) <= threshold;
 
   const checkin = await db.transaction(async () => {
     const t = db.now();
     const id = (await db.run(
-      `INSERT INTO task_checkins (child_id, task_id, task_name, category, points, note, status, review_comment, created_at, reviewed_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?)`,
+      `INSERT INTO task_checkins (child_id, task_id, task_name, category, points, note, proof_image_url, status, review_comment, created_at, reviewed_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
       [
-        CHILD_ID, task.id, task.name, task.category, task.points, note,
+        cid, task.id, task.name, task.category, task.points, note, proofImageUrl,
         isAuto ? 'auto_approved' : 'pending',
         isAuto ? `≤${threshold}分日常小任务，系统自动信任通过` : null,
         t, isAuto ? t : null,
@@ -1991,7 +2307,7 @@ app.post('/api/checkins', wrap(async (req, res) => {
       await db.run(
         `INSERT INTO point_logs (child_id, delta, type, category, task_id, description, comment, operator_id, created_at)
          VALUES (?,?,?,?,?,?,?,?,?)`,
-        [CHILD_ID, task.points, 'task', task.category, task.id, `自主打卡(免审)：${task.name}`, note, u.id, t]
+        [cid, task.points, 'task', task.category, task.id, `自主打卡(免审)：${task.name}`, note, u.id, t]
       );
       await audit(u, `自主打卡免审秒入账 +${task.points} 分：${task.name}`, 'checkin', note);
     } else {
@@ -2001,7 +2317,7 @@ app.post('/api/checkins', wrap(async (req, res) => {
   });
 
   res.status(201);
-  return { checkin, autoApproved: isAuto, threshold, balance: await balance() };
+  return { checkin, autoApproved: isAuto, threshold, balance: await balance(cid) };
 }));
 
 app.post('/api/checkins/:id/review', wrap(async (req) => {
@@ -2009,6 +2325,7 @@ app.post('/api/checkins/:id/review', wrap(async (req) => {
   const item = await db.get('SELECT * FROM task_checkins WHERE id = ?', [Number(req.params.id)]);
   if (!item) throw new HttpError(404, '打卡记录不存在');
   if (item.status !== 'pending') throw new HttpError(409, '该打卡记录已处理');
+  const cid = Number(item.child_id);
   const b = req.body || {};
   const action = b.action === 'reject' ? 'reject' : 'approve';
   const comment = (b.comment || (action === 'approve' ? '表现很棒，审核通过！' : '再认真检查一下哦，加油！')).toString().trim().slice(0, 120);
@@ -2023,33 +2340,35 @@ app.post('/api/checkins/:id/review', wrap(async (req) => {
       await db.run(
         `INSERT INTO point_logs (child_id, delta, type, category, task_id, description, comment, operator_id, created_at)
          VALUES (?,?,?,?,?,?,?,?,?)`,
-        [CHILD_ID, item.points, 'task', item.category, item.task_id, `打卡审核通过：${item.task_name}`, comment, u.id, t]
+        [cid, item.points, 'task', item.category, item.task_id, `打卡审核通过：${item.task_name}`, comment, u.id, t]
       );
       await audit(u, `审核通过打卡「${item.task_name}」（+${item.points} 分）`, 'checkin', comment);
-      await pushDirectEvent(u.id, CHILD_ID, 'score', `${u.name}通过了你的打卡「${item.task_name}」，入账 +${item.points} 分！`, { taskName: item.task_name, points: item.points, comment });
+      await pushDirectEvent(u.id, cid, 'score', `${u.name}通过了你的打卡「${item.task_name}」，入账 +${item.points} 分！`, { taskName: item.task_name, points: item.points, comment });
     } else {
       await audit(u, `退回打卡「${item.task_name}」并鼓励`, 'checkin', comment);
     }
   });
-  return { item: await db.get('SELECT * FROM task_checkins WHERE id = ?', [item.id]), balance: await balance() };
+  return { item: await db.get('SELECT * FROM task_checkins WHERE id = ?', [item.id]), balance: await balance(cid) };
 }));
 
 // ---------- v3 创新模块 6：五维成长诊断 + 家庭经济健康度仪表盘 + CSV 账单导出 ----------
-app.get('/api/analytics/economy', wrap(async () => {
-  const bal = await balance();
-  const earned = await totalEarned();
-  const spent = Number((await db.get(`SELECT COALESCE(-SUM(delta),0) AS s FROM point_logs WHERE child_id = ? AND delta < 0`, [CHILD_ID])).s);
-  const savingsActive = Number((await db.get(`SELECT COALESCE(SUM(principal),0) AS s FROM savings_deposits WHERE child_id = ? AND status = 'active'`, [CHILD_ID])).s);
-  const crowdfundTotal = Number((await db.get(`SELECT COALESCE(SUM(points),0) AS s FROM wish_crowdfunds WHERE child_id = ?`, [CHILD_ID])).s);
-  const coopCompleted = Number((await db.get(`SELECT COUNT(*) AS c FROM coop_tasks WHERE status = 'completed'`)).c);
-  const coopPoints = Number((await db.get(`SELECT COALESCE(SUM(double_points),0) AS s FROM coop_tasks WHERE status = 'completed'`)).s);
+app.get('/api/analytics/economy', wrap(async (req) => {
+  const cid = await resolveChildId(req);
+  const fid = await resolveFamilyId(req);
+  const bal = await balance(cid);
+  const earned = await totalEarned(cid);
+  const spent = Number((await db.get(`SELECT COALESCE(-SUM(delta),0) AS s FROM point_logs WHERE child_id = ? AND delta < 0`, [cid])).s);
+  const savingsActive = Number((await db.get(`SELECT COALESCE(SUM(principal),0) AS s FROM savings_deposits WHERE child_id = ? AND status = 'active'`, [cid])).s);
+  const crowdfundTotal = Number((await db.get(`SELECT COALESCE(SUM(points),0) AS s FROM wish_crowdfunds WHERE child_id = ?`, [cid])).s);
+  const coopCompleted = Number((await db.get(`SELECT COUNT(*) AS c FROM coop_tasks WHERE family_id = ? AND status = 'completed'`, [fid])).c);
+  const coopPoints = Number((await db.get(`SELECT COALESCE(SUM(double_points),0) AS s FROM coop_tasks WHERE family_id = ? AND status = 'completed'`, [fid])).s);
   const weekEarned = Number((await db.get(
     `SELECT COALESCE(SUM(delta),0) AS s FROM point_logs WHERE child_id = ? AND delta > 0 AND created_at >= ?`,
-    [CHILD_ID, db.fmt(new Date(Date.now() - 7 * 864e5))]
+    [cid, db.fmt(new Date(Date.now() - 7 * 864e5))]
   )).s);
-  const pendingCheckins = Number((await db.get(`SELECT COUNT(*) AS c FROM task_checkins WHERE child_id = ? AND status = 'pending'`, [CHILD_ID])).c);
+  const pendingCheckins = Number((await db.get(`SELECT COUNT(*) AS c FROM task_checkins WHERE child_id = ? AND status = 'pending'`, [cid])).c);
 
-  const cats = await categoryTotals();
+  const cats = await categoryTotals(cid);
   const radar = [
     ...cats.map((c) => ({ subject: c.category, score: Math.min(100, Math.round((c.points / 150) * 100)), raw: c.points })),
     { subject: '亲子互动', score: Math.min(100, Math.round(((coopPoints + crowdfundTotal) / 100) * 100)), raw: coopPoints + crowdfundTotal },
@@ -2100,11 +2419,12 @@ app.get('/api/analytics/economy', wrap(async () => {
 
 app.get('/api/export/logs.csv', async (req, res, next) => {
   try {
+    const cid = await resolveChildId(req);
     const rows = await db.all(
       `SELECT l.id, l.created_at, l.type, l.category, l.description, l.delta, l.comment, u.name AS operator_name
        FROM point_logs l LEFT JOIN users u ON u.id = l.operator_id
        WHERE l.child_id = ? ORDER BY l.created_at DESC, l.id DESC`,
-      [CHILD_ID]
+      [cid]
     );
     const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const header = ['序号', '时间', '类型', '分类', '事项说明', '积分变动', '评语备注', '操作人'];

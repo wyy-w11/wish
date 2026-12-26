@@ -8,6 +8,8 @@ export interface User {
   role: Role;
   avatar: string;
   bio?: string;
+  email?: string | null;
+  token?: string;
   family_id?: number | null;
   relation?: string | null;
   is_family_admin?: number;

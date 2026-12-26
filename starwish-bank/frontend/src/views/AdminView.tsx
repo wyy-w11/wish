@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
-import { ClipboardList, Gift as GiftIcon, Settings2, ScrollText, Plus, Pencil, Trash2, Save, Wallet, Users, Clock, Activity } from 'lucide-react';
-import { api } from '../api';
+import { Camera, ClipboardList, Gift as GiftIcon, Settings2, ScrollText, Plus, Pencil, Trash2, Save, Wallet, Users, Clock, Activity } from 'lucide-react';
+import { api, uploadImageFile } from '../api';
 import type { AuditLog, Gift, Kpi, Setting, Task } from '../types';
 import { CATEGORIES, CATEGORY_META, ROLE_LABEL } from '../theme';
 import { Card, Empty, Loading, Modal, SectionTitle, useApi, useApp } from '../components/common';
@@ -123,11 +123,27 @@ function TaskAdmin() {
 }
 
 // ---------- 礼物管理 ----------
-const emptyGift: Partial<Gift> = { name: '', type: 'toy', cost: 100, icon: '🎁', description: '', stock: 10, is_top_wish: 0, active: 1 };
+const emptyGift: Partial<Gift> = { name: '', type: 'toy', cost: 100, icon: '🎁', image_url: '', description: '', stock: 10, is_top_wish: 0, active: 1 };
 function GiftAdmin() {
   const { toast, refresh } = useApp();
   const gifts = useApi<Gift[]>('/gifts?all=1');
   const [edit, setEdit] = useState<Partial<Gift> | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const uploadGiftPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !edit) return;
+    setUploading(true);
+    try {
+      const url = await uploadImageFile(file, 'gifts');
+      setEdit({ ...edit, image_url: url });
+      toast('📸 实物礼物照片已上传至云存储！', 'success');
+    } catch (err) {
+      toast((err as Error).message, 'error');
+    } finally {
+      setUploading(false);
+      e.target.value = '';
+    }
+  };
   const save = async () => {
     if (!edit) return;
     try {
@@ -172,6 +188,17 @@ function GiftAdmin() {
               <select className="input" value={edit.type} onChange={(e) => setEdit({ ...edit, type: e.target.value as Gift['type'] })}><option value="toy">实物玩具</option><option value="privilege">愿望特权</option></select>
               <label className="text-xs text-slate-500">所需积分<input className="input" type="number" min={1} value={edit.cost} onChange={(e) => setEdit({ ...edit, cost: Number(e.target.value) })} /></label>
               <label className="text-xs text-slate-500">库存<input className="input" type="number" min={0} value={edit.stock} onChange={(e) => setEdit({ ...edit, stock: Number(e.target.value) })} /></label>
+            </div>
+            <div className="space-y-2 rounded-2xl border border-slate-200 bg-slate-50/70 p-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-600">实物照片（选填，支持手机拍照直传云端）</span>
+                <label className="btn cursor-pointer bg-blue-600 px-3 py-1.5 text-xs text-white hover:bg-blue-700">
+                  <Camera className="h-3.5 w-3.5" /> {uploading ? '上传中…' : '拍照/上传实物图'}
+                  <input type="file" accept="image/*" capture="environment" className="hidden" disabled={uploading} onChange={uploadGiftPhoto} />
+                </label>
+              </div>
+              <input className="input bg-white text-xs" placeholder="图片 URL（上传后自动填入，也可粘贴网络图）" value={edit.image_url || ''} onChange={(e) => setEdit({ ...edit, image_url: e.target.value })} />
+              {edit.image_url && <img src={edit.image_url} alt="礼物预览" className="h-24 w-full rounded-xl object-cover border border-slate-200" />}
             </div>
             <textarea className="input" placeholder="礼物描述" value={edit.description} onChange={(e) => setEdit({ ...edit, description: e.target.value })} />
             <div className="flex gap-4 text-sm">

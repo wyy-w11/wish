@@ -4,11 +4,12 @@ import {
   Palette, Search, Sparkles, Menu, X, Compass, ShoppingBag, PiggyBank, Dices, BookOpen,
   ClipboardCheck, CheckSquare, BarChart3, Heart, Users, Settings, QrCode, RefreshCw, Smartphone, Monitor
 } from 'lucide-react';
-import { api, setApiUser } from './api';
+import { api, setActiveChildId, setApiToken, setApiUser } from './api';
 import type { Role, User } from './types';
 import { ROLE_DEFAULT_STYLE, THEMES, VISUAL_STYLES, type VisualStyle } from './theme';
 import { AppCtx, Modal, ToastHost, type Toast } from './components/common';
 import { ChatModal, FamilyModal, FriendRequestModal } from './components/SocialModals';
+import { AccountSecurityModal, ForgotPasswordModal, LegalModal } from './components/SecurityComplianceModals';
 import PortalIntro from './components/PortalIntro';
 import AnimatedBackdrop from './components/AnimatedBackdrop';
 import ChildView from './views/ChildView';
@@ -18,6 +19,7 @@ import FriendView from './views/FriendView';
 import AdminView from './views/AdminView';
 
 const SESSION_KEY = 'starwish.session.uid';
+const TOKEN_KEY = 'starwish.session.token';
 const STYLE_KEY = 'starwish.visualStyle';
 
 interface NavItem {
@@ -73,6 +75,9 @@ export default function App() {
   const [chatOpen, setChatOpen] = useState(false);
   const [styleOpen, setStyleOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
+  const [securityOpen, setSecurityOpen] = useState(false);
+  const [familyChildren, setFamilyChildren] = useState<User[]>([]);
+  const [selectedChildId, setSelectedChildId] = useState<number | null>(null);
   const [liveSync, setLiveSync] = useState(false);
   const [mobileMode, setMobileMode] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -101,25 +106,41 @@ export default function App() {
     return () => document.documentElement.classList.remove('mobile-mode');
   }, [mobileMode]);
 
-  const loadSession = useCallback(async (uid: number) => {
+  const loadSession = useCallback(async (uid: number, token?: string | null) => {
     setApiUser(uid);
-    const res = await api.get<{ user: User; pendingFriends: number }>('/auth/me');
+    if (token !== undefined) setApiToken(token);
+    const res = await api.get<{ user: User; pendingFriends: number; familyChildren?: User[] }>('/auth/me');
     setUser(res.user);
     setPendingFriends(res.pendingFriends || 0);
     setAdminMode(res.user.role === 'admin');
+    const kids = res.familyChildren || [];
+    setFamilyChildren(kids);
+    if (res.user.role !== 'child' && kids.length > 0) {
+      setSelectedChildId((prev) => {
+        const next = prev && kids.some((k) => k.id === prev) ? prev : kids[0].id;
+        setActiveChildId(next);
+        return next;
+      });
+    } else {
+      setSelectedChildId(null);
+      setActiveChildId(null);
+    }
     const savedStyle = sessionStorage.getItem(STYLE_KEY) as VisualStyle | null;
     setVisualStyle(savedStyle && VISUAL_STYLES[savedStyle] ? savedStyle : ROLE_DEFAULT_STYLE[res.user.role]);
     setRefreshKey((k) => k + 1);
   }, []);
 
-  // 安全策略：清除历史 localStorage 自动登录，仅在当前浏览器标签页刷新时保持 sessionStorage，新打开网址必须重新登录！
+  // 安全策略：清除历史 localStorage 自动登录，仅在当前浏览器标签页刷新时保持 JWT sessionStorage，新打开网址必须重新登录！
   useEffect(() => {
     localStorage.removeItem('starwish.userId');
     const saved = Number(sessionStorage.getItem(SESSION_KEY));
+    const savedToken = sessionStorage.getItem(TOKEN_KEY);
     if (saved) {
-      loadSession(saved).catch(() => {
+      loadSession(saved, savedToken).catch(() => {
         sessionStorage.removeItem(SESSION_KEY);
+        sessionStorage.removeItem(TOKEN_KEY);
         setApiUser(null);
+        setApiToken(null);
       }).finally(() => setBooting(false));
     } else {
       setBooting(false);
@@ -139,9 +160,14 @@ export default function App() {
 
   const logout = () => {
     sessionStorage.removeItem(SESSION_KEY);
+    sessionStorage.removeItem(TOKEN_KEY);
     sessionStorage.removeItem(STYLE_KEY);
     localStorage.removeItem('starwish.userId');
     setApiUser(null);
+    setApiToken(null);
+    setActiveChildId(null);
+    setFamilyChildren([]);
+    setSelectedChildId(null);
     setUser(null);
     setAdminMode(false);
     setSearchQuery('');
@@ -184,9 +210,14 @@ export default function App() {
         <AuthScreen
           onAuthed={(u, isNew) => {
             setApiUser(u.id);
+            if (u.token) {
+              setApiToken(u.token);
+              sessionStorage.setItem(TOKEN_KEY, u.token);
+            }
             setUser(u);
             setAdminMode(u.role === 'admin');
             sessionStorage.setItem(SESSION_KEY, String(u.id));
+            loadSession(u.id, u.token || null).catch(() => { /* ignore */ });
             const defStyle = ROLE_DEFAULT_STYLE[u.role];
             setVisualStyle(defStyle);
             sessionStorage.setItem(STYLE_KEY, defStyle);
@@ -296,6 +327,10 @@ export default function App() {
           <span className="flex items-center gap-2"><Glasses className="h-4 w-4" />长辈关怀模式</span>
           <span>{isSenior ? '已开启' : '关闭'}</span>
         </button>
+        <button onClick={() => { setSecurityOpen(true); setMobileNavOpen(false); }} className="flex w-full items-center justify-between rounded-2xl bg-black/5 px-3.5 py-2.5 text-xs font-bold hover:bg-black/10">
+          <span className="flex items-center gap-2"><Shield className="h-4 w-4 text-emerald-600" />安全与隐私注销</span>
+          <span className="text-[10px] opacity-70">JWT</span>
+        </button>
       </div>
     </div>
   );
@@ -321,6 +356,27 @@ export default function App() {
             </div>
 
             <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 sm:gap-2">
+              {user.role !== 'child' && familyChildren.length >= 2 && (
+                <select
+                  value={selectedChildId ?? ''}
+                  onChange={(e) => {
+                    const id = Number(e.target.value);
+                    setSelectedChildId(id);
+                    setActiveChildId(id);
+                    const kid = familyChildren.find((c) => c.id === id);
+                    toast(`👶 已切换查看孩子：${kid?.name || ''}`, 'info');
+                    refresh();
+                  }}
+                  className="rounded-xl border border-white/30 bg-white/20 px-2.5 py-1.5 text-xs font-bold text-white outline-none backdrop-blur"
+                  title="多孩/二胎家庭切换当前查看与打分的孩子"
+                >
+                  {familyChildren.map((c) => (
+                    <option key={c.id} value={c.id} className="text-slate-900">
+                      {c.avatar} {c.name}
+                    </option>
+                  ))}
+                </select>
+              )}
               <button
                 onClick={() => {
                   const next = !mobileMode;
@@ -491,9 +547,10 @@ export default function App() {
           </div>
         </Modal>
 
-        <FamilyModal open={familyOpen} user={user} onClose={() => setFamilyOpen(false)} onUpdated={(u) => { if (u) setUser(u); refresh(); }} toast={toast} />
+        <FamilyModal open={familyOpen} user={user} onClose={() => setFamilyOpen(false)} onUpdated={(u) => { if (u) setUser(u); loadSession(user.id); refresh(); }} toast={toast} />
         <FriendRequestModal open={friendOpen} user={user} onClose={() => setFriendOpen(false)} onChanged={() => { loadSession(user.id); refresh(); }} toast={toast} />
         <ChatModal open={chatOpen} user={user} onClose={() => setChatOpen(false)} toast={toast} />
+        <AccountSecurityModal open={securityOpen} user={user} onClose={() => setSecurityOpen(false)} onDeleted={logout} toast={toast} />
         <ToastHost toasts={toasts} onClose={(id) => setToasts((t) => t.filter((x) => x.id !== id))} />
       </div>
     </AppCtx.Provider>
@@ -506,10 +563,25 @@ function AuthScreen({ onAuthed }: { onAuthed: (u: User, isNew: boolean) => void 
   const [account, setAccount] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
   const [role, setRole] = useState<'child' | 'parent' | 'grandparent' | 'friend'>('child');
+  const [agreed, setAgreed] = useState(true);
+  const [legalTab, setLegalTab] = useState<'terms' | 'privacy' | null>(null);
+  const [forgotOpen, setForgotOpen] = useState(false);
+  const [infoMsg, setInfoMsg] = useState('');
+  const [verifyCode, setVerifyCode] = useState('');
+  const [codeCooldown, setCodeCooldown] = useState(0);
+  const [codeSending, setCodeSending] = useState(false);
+  const [codeHint, setCodeHint] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [chapterIdx, setChapterIdx] = useState(0);
+
+  useEffect(() => {
+    if (codeCooldown <= 0) return;
+    const t = setTimeout(() => setCodeCooldown((c) => c - 1), 1000);
+    return () => clearTimeout(t);
+  }, [codeCooldown]);
 
   const SCENES = [
     {
@@ -547,10 +619,43 @@ function AuthScreen({ onAuthed }: { onAuthed: (u: User, isNew: boolean) => void 
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };
 
+  const sendRegisterCode = async () => {
+    const mail = email.trim();
+    if (!mail) {
+      setErr('请先填写需要绑定的邮箱地址，再获取验证码');
+      return;
+    }
+    setCodeSending(true); setErr(''); setCodeHint('');
+    try {
+      const r = await api.post<{ message: string; sandboxCode?: string }>('/auth/send-code', {
+        email: mail,
+        purpose: 'register',
+      });
+      setCodeHint(r.message);
+      if (r.sandboxCode) setVerifyCode(r.sandboxCode);
+      setCodeCooldown(60);
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setCodeSending(false);
+    }
+  };
+
   const submitRegister = async () => {
+    if (!agreed) {
+      setErr('请先阅读并同意《用户协议》与《儿童隐私保护政策》');
+      return;
+    }
     setBusy(true); setErr('');
     try {
-      const u = await api.post<User>('/auth/register', { username: account.trim(), name: name.trim() || account.trim(), password, role });
+      const u = await api.post<User>('/auth/register', {
+        username: account.trim(),
+        name: name.trim() || account.trim(),
+        password,
+        email: email.trim() || undefined,
+        verifyCode: verifyCode.trim() || undefined,
+        role,
+      });
       onAuthed(u, true);
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };
@@ -699,12 +804,18 @@ function AuthScreen({ onAuthed }: { onAuthed: (u: User, isNew: boolean) => void 
                 <input className="input bg-white" placeholder="请输入用户名或 6 位数 ID" value={account} onChange={(e) => setAccount(e.target.value)} />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-bold text-slate-600">登录密码</label>
+                <div className="mb-1 flex items-center justify-between">
+                  <label className="block text-xs font-bold text-slate-600">登录密码</label>
+                  <button type="button" onClick={() => setForgotOpen(true)} className="text-[11px] font-bold text-indigo-600 hover:underline">
+                    忘记密码？邮箱找回
+                  </button>
+                </div>
                 <div className="flex items-center gap-2">
                   <KeyRound className="h-5 w-5 shrink-0 text-slate-400" />
                   <input className="input bg-white" type="password" placeholder="请输入密码" value={password} onChange={(e) => setPassword(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && submitLogin()} />
                 </div>
               </div>
+              {infoMsg && <div className="rounded-xl bg-emerald-50 p-2.5 text-xs font-bold text-emerald-700">{infoMsg}</div>}
               {err && <div className="rounded-xl bg-rose-50 p-2.5 text-sm text-rose-600">{err}</div>}
               <button disabled={busy} onClick={submitLogin} className="btn mt-1 w-full bg-gradient-to-r from-slate-900 via-indigo-900 to-amber-600 py-3.5 text-white font-bold shadow-lg hover:opacity-95">
                 <LogIn className="h-4 w-4" />推开星愿之门 · 立即进入
@@ -757,8 +868,35 @@ function AuthScreen({ onAuthed }: { onAuthed: (u: User, isNew: boolean) => void 
               </div>
               <div>
                 <label className="mb-1 block text-xs font-bold text-slate-600">设置密码（至少 4 位）</label>
-                <input className="input bg-white" type="password" placeholder="请输入密码" value={password} onChange={(e) => setPassword(e.target.value)} />
+                <input className="input bg-white" type="password" placeholder="scrypt 加密存储" value={password} onChange={(e) => setPassword(e.target.value)} />
               </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-600">绑定邮箱（接收 6 位验证码，可用于找回密码）</label>
+                <div className="flex gap-2">
+                  <input className="input flex-1 bg-white" type="email" placeholder="如 name@163.com 或 QQ 邮箱" value={email} onChange={(e) => setEmail(e.target.value)} />
+                  <button
+                    type="button"
+                    disabled={codeSending || codeCooldown > 0}
+                    onClick={sendRegisterCode}
+                    className="btn shrink-0 bg-slate-900 px-3 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-50"
+                  >
+                    {codeSending ? '发送中...' : codeCooldown > 0 ? `${codeCooldown}s 后重发` : '获取验证码'}
+                  </button>
+                </div>
+              </div>
+              {email.trim() && (
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-slate-600">6 位邮箱验证码</label>
+                  <input
+                    className="input bg-white font-mono tracking-widest"
+                    maxLength={6}
+                    placeholder="请输入邮箱收到的 6 位数字验证码"
+                    value={verifyCode}
+                    onChange={(e) => setVerifyCode(e.target.value)}
+                  />
+                  {codeHint && <div className="mt-1 text-[11px] font-bold text-emerald-700">✓ {codeHint}</div>}
+                </div>
+              )}
               <div>
                 <label className="mb-1 block text-xs font-bold text-slate-600">选择成员角色</label>
                 <div className="grid grid-cols-2 gap-2">
@@ -770,6 +908,15 @@ function AuthScreen({ onAuthed }: { onAuthed: (u: User, isNew: boolean) => void 
                   ))}
                 </div>
               </div>
+              <label className="flex items-start gap-2 rounded-xl bg-slate-50 px-2.5 py-2 text-[11px] text-slate-600">
+                <input type="checkbox" className="mt-0.5" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
+                <span>
+                  我已阅读并同意（未满 14 周岁须由监护人同意）
+                  <button type="button" onClick={() => setLegalTab('terms')} className="mx-0.5 font-bold text-indigo-600 hover:underline">《用户协议》</button>
+                  与
+                  <button type="button" onClick={() => setLegalTab('privacy')} className="mx-0.5 font-bold text-emerald-700 hover:underline">《儿童隐私保护政策》</button>
+                </span>
+              </label>
               {err && <div className="rounded-xl bg-rose-50 p-2.5 text-sm text-rose-600">{err}</div>}
               <button disabled={busy} onClick={submitRegister} className="btn mt-1 w-full bg-gradient-to-r from-slate-900 via-indigo-900 to-amber-600 py-3.5 text-white font-bold shadow-lg">
                 <Sparkles className="h-4 w-4" />注册并开启专属星愿世界
@@ -777,11 +924,17 @@ function AuthScreen({ onAuthed }: { onAuthed: (u: User, isNew: boolean) => void 
             </div>
           )}
 
-          <div className="text-center text-[11px] text-slate-400">
-            星愿积分屋 StarWish Bank v3.0 · 支持桌面与手机浏览器实时协同
+          <div className="flex items-center justify-center gap-3 text-[11px] text-slate-400">
+            <button type="button" onClick={() => setLegalTab('terms')} className="hover:text-slate-600 hover:underline">用户协议</button>
+            <span>·</span>
+            <button type="button" onClick={() => setLegalTab('privacy')} className="hover:text-slate-600 hover:underline">儿童隐私保护政策</button>
+            <span>·</span>
+            <span>JWT + scrypt 安全防护</span>
           </div>
         </div>
       </section>
+      {legalTab && <LegalModal open={true} tab={legalTab} onClose={() => setLegalTab(null)} />}
+      <ForgotPasswordModal open={forgotOpen} onClose={() => setForgotOpen(false)} onResetDone={(m) => setInfoMsg(m)} />
     </div>
   );
 }

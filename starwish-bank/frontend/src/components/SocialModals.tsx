@@ -24,6 +24,7 @@ export function FamilyModal({
   const [famName, setFamName] = useState('');
   const [inviteCode, setInviteCode] = useState('');
   const [relation, setRelation] = useState(user.relation || '');
+  const [templates, setTemplates] = useState<{ id: string; name: string; desc: string; taskCount: number; giftCount: number; autoApproveThreshold: number }[]>([]);
   const [busy, setBusy] = useState(false);
 
   const load = async () => {
@@ -31,7 +32,23 @@ export function FamilyModal({
       const r = await api.get<{ family: Family | null; members: User[] }>('/family/current');
       setFamily(r.family);
       setMembers(r.members);
+      const tpls = await api.get<typeof templates>('/family/templates');
+      setTemplates(tpls);
     } catch { /* ignore */ }
+  };
+
+  const applyTemplate = async (templateId: string, tplName: string) => {
+    if (!confirm(`确定为当前家庭一键导入「${tplName}」的专属任务、心愿礼物与亲子协力模板吗？`)) return;
+    setBusy(true);
+    try {
+      const r = await api.post<{ message: string }>('/family/apply-template', { templateId });
+      toast(r.message, 'success');
+      onUpdated();
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    } finally {
+      setBusy(false);
+    }
   };
 
   useEffect(() => {
@@ -134,6 +151,35 @@ export function FamilyModal({
               })}
             </div>
           </div>
+
+          {isAdmin && templates.length > 0 && (
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-3.5 space-y-2.5">
+              <div>
+                <div className="text-sm font-extrabold text-emerald-900">🎒 新家庭冷启动：按年龄段一键导入任务与礼物模板</div>
+                <div className="text-[11px] text-emerald-700">导入后仅写入当前家庭（独立隔离），避免新家庭点进来一片空白！</div>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-3">
+                {templates.map((t) => (
+                  <div key={t.id} className="flex flex-col justify-between rounded-xl border border-emerald-200/80 bg-white p-2.5">
+                    <div>
+                      <div className="text-xs font-extrabold text-slate-800">{t.name}</div>
+                      <div className="mt-1 text-[11px] text-slate-500">{t.desc}</div>
+                      <div className="mt-1.5 text-[10px] font-bold text-emerald-700">
+                        含 {t.taskCount} 项任务 · {t.giftCount} 个心愿 · ≤{t.autoApproveThreshold}分免审
+                      </div>
+                    </div>
+                    <button
+                      disabled={busy}
+                      onClick={() => applyTemplate(t.id, t.name)}
+                      className="mt-2.5 w-full rounded-xl bg-emerald-600 py-1.5 text-xs font-bold text-white hover:bg-emerald-700"
+                    >
+                      一键导入模板
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       ) : (
         <div className="space-y-4">
