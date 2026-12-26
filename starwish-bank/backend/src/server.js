@@ -1336,15 +1336,16 @@ app.get('/api/audit', wrap(async (req) => {
 // ---------- v2 创新模块 1：个性化心愿达成计划器 ----------
 async function buildPlanResponse(plan) {
   if (!plan) return null;
+  const cid = Number(plan.child_id) || CHILD_ID;
   const gift = await db.get('SELECT * FROM gifts WHERE id = ?', [plan.gift_id]);
-  const bal = await balance();
+  const bal = await balance(cid);
   const todayEarned = Number((await db.get(
     `SELECT COALESCE(SUM(delta),0) AS t FROM point_logs WHERE child_id = ? AND delta > 0 AND substr(created_at,1,10) = ?`,
-    [CHILD_ID, db.today()]
+    [cid, db.today()]
   )).t);
   const crowdfundTotal = Number((await db.get(
     `SELECT COALESCE(SUM(points),0) AS s FROM wish_crowdfunds WHERE child_id = ? AND gift_id = ?`,
-    [CHILD_ID, plan.gift_id]
+    [cid, plan.gift_id]
   )).s);
   let focusAreas = [];
   let taskIds = [];
@@ -1357,7 +1358,7 @@ async function buildPlanResponse(plan) {
   const estimatedDays = remaining === 0 ? 0 : Math.max(1, Math.ceil(remaining / Math.max(1, Number(plan.daily_target))));
   const todayLogs = await db.all(
     `SELECT DISTINCT task_id FROM point_logs WHERE child_id = ? AND type = 'task' AND task_id IS NOT NULL AND substr(created_at,1,10) = ?`,
-    [CHILD_ID, db.today()]
+    [cid, db.today()]
   );
   const doneTaskIds = new Set(todayLogs.map((r) => Number(r.task_id)));
   return {
@@ -1383,6 +1384,8 @@ app.get('/api/wish-plans/active', wrap(async (req) => {
 
 app.post('/api/wish-plans', wrap(async (req, res) => {
   const u = await actor(req, 'child', 'parent', 'admin');
+  const cid = await resolveChildId(req);
+  const fid = await resolveFamilyId(req);
   const b = req.body || {};
   const gift = await db.get('SELECT * FROM gifts WHERE id = ? AND active = 1', [Number(b.giftId)]);
   if (!gift) throw new HttpError(404, '目标心愿礼物不存在');
@@ -1392,7 +1395,7 @@ app.post('/api/wish-plans', wrap(async (req, res) => {
   const dailyTarget = pace === 'sprint' ? 30 : 18;
   const motto = (b.motto || `每天坚持打卡，冲向「${gift.name}」！🚀`).toString().trim().slice(0, 80);
 
-  const allTasks = await db.all('SELECT * FROM tasks WHERE active = 1 ORDER BY points DESC, id ASC');
+  const allTasks = await db.all('SELECT * FROM tasks WHERE family_id = ? AND active = 1 ORDER BY points DESC, id ASC', [fid]);
   const preferredCats = focusAreas.filter((a) => CATEGORIES.includes(a));
   const picked = [];
   const pickedIds = new Set();
@@ -1412,18 +1415,18 @@ app.post('/api/wish-plans', wrap(async (req, res) => {
     if (!pickedIds.has(t.id)) { picked.push(t); pickedIds.add(t.id); }
   }
 
-  const bal = await balance();
+  const bal = await balance(cid);
   const remaining = Math.max(0, gift.cost - bal);
   const estimatedDays = remaining === 0 ? 0 : Math.max(1, Math.ceil(remaining / dailyTarget));
 
   const id = await db.transaction(async () => {
-    await db.run('UPDATE wish_plans SET active = 0 WHERE child_id = ?', [CHILD_ID]);
-    await db.run('UPDATE gifts SET is_top_wish = 0');
+    await db.run('UPDATE wish_plans SET active = 0 WHERE child_id = ?', [cid]);
+    await db.run('UPDATE gifts SET is_top_wish = 0 WHERE family_id = ?', [fid]);
     await db.run('UPDATE gifts SET is_top_wish = 1 WHERE id = ?', [gift.id]);
     const pid = (await db.run(
       `INSERT INTO wish_plans (child_id, gift_id, gift_name, target_cost, focus_areas, pace, daily_target, estimated_days, recommended_task_ids, motto, active, created_at)
        VALUES (?,?,?,?,?,?,?,?,?,?,1,?)`,
-      [CHILD_ID, gift.id, gift.name, gift.cost, JSON.stringify(focusAreas), pace, dailyTarget, estimatedDays, JSON.stringify(picked.map((t) => t.id)), motto, db.now()]
+      [cid, gift.id, gift.name, gift.cost, JSON.stringify(focusAreas), pace, dailyTarget, estimatedDays, JSON.stringify(picked.map((t) => t.id)), motto, db.now()]
     )).lastInsertRowid;
     await audit(u, `制定心愿计划：${gift.name}（预计 ${estimatedDays} 天，每日目标 ${dailyTarget} 分）`, 'plan', focusAreas.join('、'));
     return pid;
@@ -1433,11 +1436,11 @@ app.post('/api/wish-plans', wrap(async (req, res) => {
   return { plan: await buildPlanResponse(plan) };
 }));
 
-// ---------- v2 创新模块 2：儿童星愿银行（真实利率存钱罐 + 信用借贷 + 基金 + 全家众筹） ----------
+// ---------- v2 创新模块 2：儿童星愿银行（温和激励月息存钱罐 + 信用借贷 + 基金 + 全家众筹） ----------
 const SAVINGS_PLANS = {
-  7: { rate: 0.01, annual: '1.50%', label: '7 天短期体验存（年化 1.50%）' },
-  30: { rate: 0.02, annual: '2.25%', label: '30 天月度梦想存（年化 2.25%）' },
-  90: { rate: 0.04, annual: '3.00%', label: '90 天季度成长存（年化 3.00%）' },
+  7: { rate: 0.02, annual: '到期 +2%', label: '7 天短期体验存（到期 +2%）' },
+  30: { rate: 0.05, annual: '月息 5%', label: '30 天月度梦想存（月息 5%）' },
+  90: { rate: 0.12, annual: '季息 12%（折合月息 4%）', label: '90 天季度成长存（到期 +12%）' },
 };
 
 app.get('/api/bank/savings', wrap(async (req) => {
@@ -1697,21 +1700,22 @@ app.post('/api/bank/loans/:id/repay', wrap(async (req) => {
 app.post('/api/bank/funds/buy', wrap(async (req, res) => {
   await ensureDefaultFunds();
   const u = await actor(req, 'child', 'parent', 'admin');
+  const cid = await resolveChildId(req);
   const b = req.body || {};
   const fund = await db.get('SELECT * FROM bank_funds WHERE code = ?', [String(b.code || '')]);
   if (!fund) throw new HttpError(404, '基金产品不存在');
   const points = intIn(b.points, '申购积分', 10, 2000);
-  const bal = await balance();
-  if (bal < points) throw new HttpError(400, `活期余额不足（当前 ${bal} 分）`);
+  const bal = await balance(cid);
+  if (bal < points) throw new HttpError(400, `活期余额不足：申购需要 ${points} 分，当前仅有 ${bal} 分`);
   const addUnits = points / Number(fund.nav);
   await db.transaction(async () => {
     const t = db.now();
     await db.run(
       `INSERT INTO point_logs (child_id, delta, type, category, description, comment, operator_id, created_at)
        VALUES (?,?,?,?,?,?,?,?)`,
-      [CHILD_ID, -points, 'adjust', '星愿基金', `申购「${fund.name}」${points} 分`, `成交净值 ${Number(fund.nav).toFixed(2)}`, u.id, t]
+      [cid, -points, 'adjust', '星愿基金', `申购「${fund.name}」${points} 分`, `成交净值 ${Number(fund.nav).toFixed(2)}`, u.id, t]
     );
-    const old = await db.get('SELECT * FROM bank_holdings WHERE child_id = ? AND fund_code = ?', [CHILD_ID, fund.code]);
+    const old = await db.get('SELECT * FROM bank_holdings WHERE child_id = ? AND fund_code = ?', [cid, fund.code]);
     if (old) {
       await db.run(
         'UPDATE bank_holdings SET units = ?, cost_points = ?, updated_at = ? WHERE id = ?',
@@ -1720,22 +1724,23 @@ app.post('/api/bank/funds/buy', wrap(async (req, res) => {
     } else {
       await db.run(
         'INSERT INTO bank_holdings (child_id, fund_code, units, cost_points, updated_at) VALUES (?,?,?,?,?)',
-        [CHILD_ID, fund.code, addUnits, points, t]
+        [cid, fund.code, addUnits, points, t]
       );
     }
     await audit(u, `申购模拟基金「${fund.name}」${points} 分（净值 ${Number(fund.nav).toFixed(2)}）`, 'bank');
   });
   res.status(201);
-  return { ok: true, balance: await balance() };
+  return { ok: true, balance: await balance(cid) };
 }));
 
 app.post('/api/bank/funds/sell', wrap(async (req) => {
   await ensureDefaultFunds();
   const u = await actor(req, 'child', 'parent', 'admin');
+  const cid = await resolveChildId(req);
   const b = req.body || {};
   const fund = await db.get('SELECT * FROM bank_funds WHERE code = ?', [String(b.code || '')]);
   if (!fund) throw new HttpError(404, '基金产品不存在');
-  const h = await db.get('SELECT * FROM bank_holdings WHERE child_id = ? AND fund_code = ?', [CHILD_ID, fund.code]);
+  const h = await db.get('SELECT * FROM bank_holdings WHERE child_id = ? AND fund_code = ?', [cid, fund.code]);
   if (!h || Number(h.units) <= 0.001) throw new HttpError(400, '当前未持有该基金份额');
   const proceeds = Math.max(1, Math.round(Number(h.units) * Number(fund.nav)));
   const profit = proceeds - Number(h.cost_points);
@@ -1745,11 +1750,11 @@ app.post('/api/bank/funds/sell', wrap(async (req) => {
     await db.run(
       `INSERT INTO point_logs (child_id, delta, type, category, description, comment, operator_id, created_at)
        VALUES (?,?,?,?,?,?,?,?)`,
-      [CHILD_ID, proceeds, 'adjust', '星愿基金', `赎回「${fund.name}」到账 ${proceeds} 分`, `本次投资${profit >= 0 ? '盈利 +' : '亏损 '}${profit} 分`, u.id, t]
+      [cid, proceeds, 'adjust', '星愿基金', `赎回「${fund.name}」到账 ${proceeds} 分`, `本次投资${profit >= 0 ? '盈利 +' : '亏损 '}${profit} 分`, u.id, t]
     );
     await audit(u, `赎回模拟基金「${fund.name}」：收回 ${proceeds} 分（盈亏 ${profit >= 0 ? '+' : ''}${profit}）`, 'bank');
   });
-  return { ok: true, proceeds, profit, balance: await balance() };
+  return { ok: true, proceeds, profit, balance: await balance(cid) };
 }));
 
 app.post('/api/bank/funds/next-day', wrap(async (req) => {
@@ -1774,70 +1779,82 @@ app.post('/api/bank/funds/next-day', wrap(async (req) => {
 
 app.post('/api/bank/charity', wrap(async (req, res) => {
   const u = await actor(req, 'child', 'parent', 'admin');
+  const cid = await resolveChildId(req);
   const b = req.body || {};
   const targetName = str(b.targetName || '给爷爷奶奶买水果基金', '公益目标', 40);
   const points = intIn(b.points, '捐赠积分', 5, 500);
-  const bal = await balance();
-  if (bal < points) throw new HttpError(400, `活期余额不足（当前 ${bal} 分）`);
+  const bal = await balance(cid);
+  if (bal < points) throw new HttpError(400, `活期余额不足：捐赠需要 ${points} 分，当前仅有 ${bal} 分，不能透支哦！`);
   const message = (b.message || `${u.name}向家庭爱心公益罐捐出 ${points} 分，学会分享与感恩！`).toString().trim().slice(0, 120);
   await db.transaction(async () => {
     const t = db.now();
     await db.run(
       `INSERT INTO point_logs (child_id, delta, type, category, description, comment, operator_id, created_at)
        VALUES (?,?,?,?,?,?,?,?)`,
-      [CHILD_ID, -points, 'redeem', '爱心公益', `家庭爱心罐：${targetName}`, message, u.id, t]
+      [cid, -points, 'redeem', '爱心公益', `家庭爱心罐：${targetName}`, message, u.id, t]
     );
-    await db.run('INSERT INTO bank_charity (child_id, target_name, points, message, created_at) VALUES (?,?,?,?,?)', [CHILD_ID, targetName, points, message, t]);
+    await db.run('INSERT INTO bank_charity (child_id, target_name, points, message, created_at) VALUES (?,?,?,?,?)', [cid, targetName, points, message, t]);
     await audit(u, `向家庭爱心公益罐「${targetName}」捐赠 ${points} 分`, 'bank', message);
     await pushFamilyBroadcast(u.id, `❤️ ${u.name}向家庭爱心公益罐【${targetName}】捐出 ${points} 星愿分：“${message}”`, 'system');
   });
   res.status(201);
-  return { ok: true, balance: await balance() };
+  return { ok: true, balance: await balance(cid) };
 }));
 
 app.get('/api/crowdfund', wrap(async (req) => {
+  const cid = await resolveChildId(req);
+  const fid = await resolveFamilyId(req);
   let giftId = Number(req.query.giftId || 0);
   let gift = giftId ? await db.get('SELECT * FROM gifts WHERE id = ?', [giftId]) : null;
   if (!gift) {
-    gift = (await db.get('SELECT * FROM gifts WHERE is_top_wish = 1 AND active = 1 ORDER BY id LIMIT 1')) ||
-      (await db.get('SELECT * FROM gifts WHERE active = 1 ORDER BY cost DESC LIMIT 1'));
+    gift = (await db.get('SELECT * FROM gifts WHERE family_id = ? AND is_top_wish = 1 AND active = 1 ORDER BY id LIMIT 1', [fid])) ||
+      (await db.get('SELECT * FROM gifts WHERE family_id = ? AND active = 1 ORDER BY cost DESC LIMIT 1', [fid]));
   }
-  if (!gift) return { gift: null, totalBoost: 0, records: [] };
+  if (!gift) return { gift: null, totalBoost: 0, balance: await balance(cid), records: [] };
   const records = await db.all(
     `SELECT c.*, u.name AS supporter_name, u.avatar AS supporter_avatar, u.role AS supporter_role
      FROM wish_crowdfunds c JOIN users u ON u.id = c.supporter_id
      WHERE c.child_id = ? AND c.gift_id = ? ORDER BY c.id DESC`,
-    [CHILD_ID, gift.id]
+    [cid, gift.id]
   );
   const totalBoost = records.reduce((s, r) => s + Number(r.points), 0);
-  return { gift, totalBoost, balance: await balance(), records };
+  return { gift, totalBoost, balance: await balance(cid), records };
 }));
 
 app.post('/api/crowdfund', wrap(async (req, res) => {
   const u = await actor(req, 'parent', 'grandparent', 'admin');
+  const cid = await resolveChildId(req);
+  const fid = await resolveFamilyId(req);
+  const child = await getUser(cid);
   const b = req.body || {};
   let gift = b.giftId ? await db.get('SELECT * FROM gifts WHERE id = ?', [Number(b.giftId)]) : null;
-  if (!gift) gift = await db.get('SELECT * FROM gifts WHERE is_top_wish = 1 AND active = 1 ORDER BY id LIMIT 1');
+  if (!gift) gift = await db.get('SELECT * FROM gifts WHERE family_id = ? AND is_top_wish = 1 AND active = 1 ORDER BY id LIMIT 1', [fid]);
   if (!gift) throw new HttpError(404, '未找到心愿礼物');
   const points = intIn(b.points, '助力积分', 5, 50);
+  if (u.role === 'grandparent') {
+    const q = await grandparentQuota();
+    if (points > q.remaining) {
+      throw new HttpError(400, `今日长辈助力额度不足：每日上限 ${q.limit} 分，今天已送出 ${q.used} 分，仅剩 ${q.remaining} 分`);
+    }
+  }
   const message = (b.message || `${u.name}为「${gift.name}」助力 +${points} 星光！`).toString().trim().slice(0, 120);
   const rec = await db.transaction(async () => {
     const t = db.now();
     const id = (await db.run(
       'INSERT INTO wish_crowdfunds (gift_id, child_id, supporter_id, points, message, created_at) VALUES (?,?,?,?,?,?)',
-      [gift.id, CHILD_ID, u.id, points, message, t]
+      [gift.id, cid, u.id, points, message, t]
     )).lastInsertRowid;
     await db.run(
       `INSERT INTO point_logs (child_id, delta, type, category, description, comment, operator_id, created_at)
        VALUES (?,?,?,?,?,?,?,?)`,
-      [CHILD_ID, points, 'bonus', '心愿众筹', `${u.name}助力头号心愿：${gift.name}`, message, u.id, t]
+      [cid, points, 'bonus', '心愿众筹', `${u.name}助力头号心愿：${gift.name}`, message, u.id, t]
     );
-    await audit(u, `${u.name}为心愿「${gift.name}」众筹助力 +${points} 分`, 'crowdfund', message);
-    await pushFamilyBroadcast(u.id, `🌟 ${u.name}为小明的头号心愿【${gift.name}】众筹助力 +${points} 分：“${message}”`, 'bonus', { giftName: gift.name, points });
+    await audit(u, `${u.name}为${child?.name || '孩子'}心愿「${gift.name}」众筹助力 +${points} 分`, 'crowdfund', message);
+    await pushFamilyBroadcast(u.id, `🌟 ${u.name}为${child?.name || '孩子'}的头号心愿【${gift.name}】众筹助力 +${points} 分：“${message}”`, 'bonus', { giftName: gift.name, points });
     return db.get('SELECT * FROM wish_crowdfunds WHERE id = ?', [id]);
   });
   res.status(201);
-  return { record: rec, balance: await balance() };
+  return { record: rec, balance: await balance(cid) };
 }));
 
 // ---------- v2 创新模块 3：星愿幸运扭蛋盲盒 ----------
@@ -1867,16 +1884,20 @@ app.delete('/api/gacha/prizes/:id', wrap(async (req) => {
   return { ok: true, id: old.id };
 }));
 
-app.get('/api/gacha/logs', wrap(async () => db.all(
-  `SELECT g.*, u.name AS fulfilled_by_name FROM gacha_logs g
-   LEFT JOIN users u ON u.id = g.fulfilled_by
-   WHERE g.child_id = ? ORDER BY g.id DESC LIMIT 30`,
-  [CHILD_ID]
-)));
+app.get('/api/gacha/logs', wrap(async (req) => {
+  const cid = await resolveChildId(req);
+  return db.all(
+    `SELECT g.*, u.name AS fulfilled_by_name FROM gacha_logs g
+     LEFT JOIN users u ON u.id = g.fulfilled_by
+     WHERE g.child_id = ? ORDER BY g.id DESC LIMIT 30`,
+    [cid]
+  );
+}));
 
 app.post('/api/gacha/draw', wrap(async (req, res) => {
   const u = await actor(req, 'child', 'admin');
-  const bal = await balance();
+  const cid = await resolveChildId(req);
+  const bal = await balance(cid);
   if (bal < GACHA_COST) {
     throw new HttpError(400, `积分不足：每次扭蛋需要 ${GACHA_COST} 分，当前仅有 ${bal} 分`);
   }
@@ -1894,26 +1915,26 @@ app.post('/api/gacha/draw', wrap(async (req, res) => {
     await db.run(
       `INSERT INTO point_logs (child_id, delta, type, category, description, comment, operator_id, created_at)
        VALUES (?,?,?,?,?,?,?,?)`,
-      [CHILD_ID, -GACHA_COST, 'redeem', '幸运扭蛋', `星愿扭蛋机抽盲盒：获得「${chosen.name}」`, chosen.description || '', u.id, t]
+      [cid, -GACHA_COST, 'redeem', '幸运扭蛋', `星愿扭蛋机抽盲盒：获得「${chosen.name}」`, chosen.description || '', u.id, t]
     );
     const isAutoFulfill = Number(chosen.reward_points) > 0;
     if (isAutoFulfill) {
       await db.run(
         `INSERT INTO point_logs (child_id, delta, type, category, description, comment, operator_id, created_at)
          VALUES (?,?,?,?,?,?,?,?)`,
-        [CHILD_ID, Number(chosen.reward_points), 'bonus', '幸运扭蛋', `扭蛋中奖积分返还：${chosen.name}`, '欧皇附体！', u.id, t]
+        [cid, Number(chosen.reward_points), 'bonus', '幸运扭蛋', `扭蛋中奖积分返还：${chosen.name}`, '欧皇附体！', u.id, t]
       );
     }
     const id = (await db.run(
       `INSERT INTO gacha_logs (child_id, prize_id, prize_name, prize_icon, rarity, cost, reward_points, status, created_at, fulfilled_at)
        VALUES (?,?,?,?,?,?,?,?,?,?)`,
-      [CHILD_ID, chosen.id, chosen.name, chosen.icon, chosen.rarity, GACHA_COST, Number(chosen.reward_points || 0), isAutoFulfill ? 'fulfilled' : 'pending', t, isAutoFulfill ? t : null]
+      [cid, chosen.id, chosen.name, chosen.icon, chosen.rarity, GACHA_COST, Number(chosen.reward_points || 0), isAutoFulfill ? 'fulfilled' : 'pending', t, isAutoFulfill ? t : null]
     )).lastInsertRowid;
     await audit(u, `扭蛋抽奖（-${GACHA_COST}分）：抽中「${chosen.name}」`, 'gacha');
     return db.get('SELECT * FROM gacha_logs WHERE id = ?', [id]);
   });
   res.status(201);
-  return { draw, prize: chosen, balance: await balance() };
+  return { draw, prize: chosen, balance: await balance(cid) };
 }));
 
 app.post('/api/gacha/logs/:id/fulfill', wrap(async (req) => {
@@ -1957,6 +1978,8 @@ app.post('/api/coop/:id/request', wrap(async (req) => {
 
 app.post('/api/coop/:id/confirm', wrap(async (req) => {
   const u = await actor(req, 'parent', 'grandparent', 'admin');
+  const cid = await resolveChildId(req);
+  const child = await getUser(cid);
   const task = await db.get('SELECT * FROM coop_tasks WHERE id = ?', [Number(req.params.id)]);
   if (!task) throw new HttpError(404, '亲子协力任务不存在');
   if (task.status === 'completed') throw new HttpError(409, '该协力任务已确认发放奖励');
@@ -1969,12 +1992,12 @@ app.post('/api/coop/:id/confirm', wrap(async (req) => {
     await db.run(
       `INSERT INTO point_logs (child_id, delta, type, category, description, comment, operator_id, created_at)
        VALUES (?,?,?,?,?,?,?,?)`,
-      [CHILD_ID, Number(task.double_points), 'task', '运动健康', `亲子协力双倍奖励：${task.title}`, `${u.name}确认共同完成，双倍星光！`, u.id, t]
+      [cid, Number(task.double_points), 'task', '运动健康', `亲子协力双倍奖励：${task.title}`, `${u.name}确认共同完成，双倍星光！`, u.id, t]
     );
     await audit(u, `确认亲子协力完成：${task.title}（双倍 +${task.double_points} 分）`, 'coop');
-    await pushFamilyBroadcast(u.id, `🎉 ${u.name}与小明共同完成了亲子协力挑战【${task.title}】，触发双倍星光 +${task.double_points} 分！`, 'score', { taskName: task.title, points: task.double_points });
+    await pushFamilyBroadcast(u.id, `🎉 ${u.name}与${child?.name || '孩子'}共同完成了亲子协力挑战【${task.title}】，触发双倍星光 +${task.double_points} 分！`, 'score', { taskName: task.title, points: task.double_points });
   });
-  return { task: await db.get('SELECT * FROM coop_tasks WHERE id = ?', [task.id]), balance: await balance() };
+  return { task: await db.get('SELECT * FROM coop_tasks WHERE id = ?', [task.id]), balance: await balance(cid) };
 }));
 
 app.post('/api/coop/:id/reset', wrap(async (req) => {

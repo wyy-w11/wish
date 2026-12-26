@@ -65,9 +65,9 @@ interface BankOverview {
 }
 
 const TERMS = [
-  { days: 7, rate: 0.01, annualLabel: '年化 1.50%', label: '7 天短期存', tip: '保本体验，约 +1% 温和息' },
-  { days: 30, rate: 0.02, annualLabel: '年化 2.25%', label: '30 天月度存', tip: '贴合银行定存，约 +2% 息' },
-  { days: 90, rate: 0.04, annualLabel: '年化 3.00%', label: '90 天季度存', tip: '长期稳健，约 +4% 息' },
+  { days: 7, rate: 0.02, annualLabel: '到期 +2%', label: '7 天短期存', tip: '保本体验，存 100 分到期赚 2 分' },
+  { days: 30, rate: 0.05, annualLabel: '月息 5%', label: '30 天月度存', tip: '家长贴息激励，存 100 分到期赚 5 分' },
+  { days: 90, rate: 0.12, annualLabel: '季息 +12%', label: '90 天季度存', tip: '长期延迟满足，存 100 分到期赚 12 分' },
 ];
 
 const CHARITY_GOALS = ['给爷爷奶奶买甜橙基金', '帮妈妈买一束康乃馨', '周末全家手工饺子材料费', '班级图书角捐书基金'];
@@ -532,9 +532,9 @@ export function StarBankPanel({ mode }: { mode: 'child' | 'supporter' }) {
                 <div className="mt-1 inline-block rounded-full bg-emerald-100 px-3 py-0.5 font-bold text-emerald-700">{ov?.creditTier ?? '信用良好'}</div>
               </div>
               <div className="rounded-2xl bg-slate-50 p-3 space-y-1.5">
-                <div className="font-bold text-slate-800">🏦 银行怎么运转？（存贷利差）</div>
-                <div>· <b>存款利息（1%~4%）</b>：银行把大家的零花钱存起来，付给储户温和的利息。</div>
-                <div>· <b>贷款利息（5%）</b>：借钱一定比存钱利息高！所以<b>能自己攒够就尽量不借钱</b>。</div>
+                <div className="font-bold text-slate-800">🏦 银行怎么运转？（正向储蓄激励）</div>
+                <div>· <b>定期存款（7天+2% / 月息5% / 季息12%）</b>：爸爸妈妈贴息鼓励延迟满足，存得越久收益越高。</div>
+                <div>· <b>小额助梦贷（单期 5% 利息）</b>：借钱要付息且额度受限，<b>能自己攒够就尽量不借钱</b>。</div>
               </div>
               <div className="rounded-2xl bg-amber-50 p-3 space-y-1">
                 <div className="font-bold text-amber-900">🛡️ 四道家长安心风控锁</div>
@@ -700,8 +700,14 @@ export function StarBankPanel({ mode }: { mode: 'child' | 'supporter' }) {
                 ))}
               </div>
               <input className="input text-sm" maxLength={80} placeholder="写一句给家人的暖心话（可选）" value={charityMsg} onChange={(e) => setCharityMsg(e.target.value)} />
-              <button disabled={busy} onClick={donateCharity} className="btn w-full bg-gradient-to-r from-rose-500 to-pink-500 text-white shadow">
-                ❤️ 存入爱心公益罐（-{charityPts} 分）
+              <button
+                disabled={busy || bal < charityPts}
+                onClick={donateCharity}
+                className="btn w-full bg-gradient-to-r from-rose-500 to-pink-500 text-white shadow disabled:opacity-50"
+              >
+                {bal < charityPts
+                  ? `⚠️ 活期余额不足（当前仅 ${bal} 分，需 ${charityPts} 分）`
+                  : `❤️ 存入爱心公益罐（-${charityPts} 分）`}
               </button>
             </div>
             <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
