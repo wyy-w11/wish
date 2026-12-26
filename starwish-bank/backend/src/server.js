@@ -441,17 +441,28 @@ app.post('/api/auth/reset-password', wrap(async (req) => {
   const code = str(b.code || b.verifyCode, '6 位验证码', 10);
   const newPassword = str(b.newPassword, '新密码', 40);
   if (newPassword.length < 4) throw new HttpError(400, '新密码长度至少为 4 位');
-  const rec = await db.get(
+  let table = 'email_codes';
+  let rec = await db.get(
     'SELECT * FROM email_codes WHERE (username = ? OR email = ?) AND code = ? AND used = 0 ORDER BY id DESC LIMIT 1',
     [acc, acc.toLowerCase(), code]
   );
+  if (!rec) {
+    table = 'email_verifications';
+    rec = await db.get(
+      `SELECT * FROM email_verifications WHERE lower(email) = ? AND purpose = 'reset' AND code = ? AND used = 0 ORDER BY id DESC LIMIT 1`,
+      [acc.toLowerCase(), code]
+    );
+  }
   if (!rec) throw new HttpError(400, '验证码错误或已使用');
   if (rec.expires_at < db.now()) throw new HttpError(400, '验证码已过期，请重新获取');
-  const u = await db.get('SELECT * FROM users WHERE username = ? OR email = ? ORDER BY id DESC LIMIT 1', [rec.username, rec.email]);
+  const u = await db.get(
+    'SELECT * FROM users WHERE username = ? OR lower(email) = ? ORDER BY id DESC LIMIT 1',
+    [rec.username || acc, String(rec.email || acc).toLowerCase()]
+  );
   if (!u) throw new HttpError(404, '未找到对应账号');
   await db.transaction(async () => {
     await db.run('UPDATE users SET password = ? WHERE id = ?', [sec.hashPassword(newPassword), u.id]);
-    await db.run('UPDATE email_codes SET used = 1 WHERE id = ?', [rec.id]);
+    await db.run(`UPDATE ${table} SET used = 1 WHERE id = ?`, [rec.id]);
     await audit(u, `${u.name} 通过邮箱验证码重置了密码`, 'config');
   });
   return { ok: true, message: '密码已重置并加密保存，请使用新密码登录' };
