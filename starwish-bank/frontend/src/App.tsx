@@ -511,16 +511,31 @@ function AuthScreen({ onAuthed }: { onAuthed: (u: User, isNew: boolean) => void 
   const [busy, setBusy] = useState(false);
   const [chapterIdx, setChapterIdx] = useState(0);
 
-  const CHAPTERS = [
-    { no: '01', en: 'CHAPTER I · HABIT & HANDS-ON', title: '把坚持变成习惯', desc: '自主打卡、点亮成长星球，让自律与动手能力像呼吸一样自然。' },
-    { no: '02', en: 'CHAPTER II · FAMILY WARMTH', title: '把陪伴写进日常', desc: '亲子双人协力、全家心愿众筹，让每一份责任与爱都有回响。' },
-    { no: '03', en: 'CHAPTER III · REAL FINANCE', title: '把财商装进口袋', desc: '真实储蓄、模拟基金与信用启蒙，从小读懂时间与价值的力量。' },
+  const SCENES = [
+    {
+      title: '把坚持，变成习惯。',
+      sub: '自主打卡 · 点亮成长星球 · 让自律像呼吸一样自然',
+      grad: 'from-white via-amber-100 to-amber-300',
+      glow: 'drop-shadow-[0_0_28px_rgba(251,191,36,0.55)]',
+    },
+    {
+      title: '把陪伴，写进日常。',
+      sub: '亲子协力 · 全家心愿众筹 · 让每一份爱都有回响',
+      grad: 'from-white via-sky-100 to-cyan-300',
+      glow: 'drop-shadow-[0_0_28px_rgba(56,189,248,0.55)]',
+    },
+    {
+      title: '把财商，装进口袋。',
+      sub: '真实储蓄 · 模拟基金与信用 · 从小读懂时间与价值',
+      grad: 'from-amber-100 via-rose-100 to-amber-300',
+      glow: 'drop-shadow-[0_0_28px_rgba(244,114,182,0.5)]',
+    },
   ];
 
   useEffect(() => {
     const id = setInterval(() => {
       setChapterIdx((i) => (i + 1) % 3);
-    }, 4400);
+    }, 2500);
     return () => clearInterval(id);
   }, []);
 
@@ -587,72 +602,40 @@ function AuthScreen({ onAuthed }: { onAuthed: (u: User, isNew: boolean) => void 
           </div>
         </div>
 
-        {/* 中下部：酷炫主标语 + 润色后的核心育儿理念 + 三栏琉璃卡片 */}
-        <div className="relative z-10 mt-10 space-y-6 lg:mt-auto">
-          <div className="space-y-3">
+        {/* 中下部：电影片头级超大流光字幕轮播（无边框、无 1/2/3，每 2.5 秒酷炫 3D 景深转场） */}
+        <div className="relative z-10 mt-14 space-y-8 lg:mt-auto">
+          <div className="relative min-h-[190px] flex flex-col justify-end overflow-hidden py-3 sm:min-h-[230px]">
             <div
-              className="text-[11px] font-bold tracking-[0.26em] text-amber-300/95 uppercase sm:text-xs"
-              style={{ fontFamily: '"Orbitron", sans-serif' }}
-            >
-              HABIT · RESPONSIBILITY · HANDS-ON · FINANCIAL LITERACY
-            </div>
-            <h1
-              className="bg-gradient-to-r from-white via-amber-100 to-amber-300 bg-clip-text text-4xl font-black leading-[1.18] tracking-wide text-transparent drop-shadow-sm sm:text-5xl xl:text-6xl"
+              key={`epic-t-${chapterIdx}`}
+              className={`animate-epic-title bg-gradient-to-r ${SCENES[chapterIdx].grad} bg-clip-text text-5xl font-black leading-[1.15] text-transparent sm:text-6xl xl:text-7xl ${SCENES[chapterIdx].glow}`}
               style={{ fontFamily: '"Ma Shan Zheng", "Noto Serif SC", serif' }}
             >
-              以星光育习惯，
-              <br />
-              让自律成自然。
-            </h1>
-            <p className="max-w-lg text-sm leading-relaxed text-slate-100/90 sm:text-base">
-              把成长变成星光，把日常过成童话——在陪伴中种下
-              <b className="text-amber-200">自律、责任与财商</b>的种子。
-            </p>
-          </div>
-
-          {/* 电影分镜式 01 → 02 → 03 自动转场展示卡 */}
-          <div className="rounded-3xl border border-white/15 bg-slate-950/60 p-4 backdrop-blur-xl sm:p-5">
-            <div className="mb-3 flex items-center gap-2">
-              {CHAPTERS.map((ch, idx) => {
-                const active = idx === chapterIdx;
-                return (
-                  <button
-                    key={ch.no}
-                    type="button"
-                    onClick={() => setChapterIdx(idx)}
-                    className="group flex flex-1 flex-col gap-1.5 text-left"
-                  >
-                    <div className="flex items-center justify-between text-[11px] font-bold tracking-widest" style={{ fontFamily: '"Orbitron", sans-serif' }}>
-                      <span className={active ? 'text-amber-300' : 'text-slate-400 group-hover:text-slate-200'}>{ch.no}</span>
-                      <span className={`hidden text-[10px] sm:inline ${active ? 'text-white' : 'text-slate-400'}`}>{ch.title}</span>
-                    </div>
-                    <div className="h-1 w-full overflow-hidden rounded-full bg-white/15">
-                      {active ? (
-                        <div key={`bar-${chapterIdx}`} className="animate-cinema-bar h-full rounded-full bg-gradient-to-r from-amber-300 via-yellow-200 to-sky-300" />
-                      ) : (
-                        <div className={`h-full rounded-full ${idx < chapterIdx ? 'w-full bg-amber-300/40' : 'w-0'}`} />
-                      )}
-                    </div>
-                  </button>
-                );
-              })}
+              {SCENES[chapterIdx].title}
             </div>
-
-            <div key={`chap-${chapterIdx}`} className="animate-cinema-slide min-h-[76px] pt-1">
-              <div className="text-[10px] font-bold tracking-[0.22em] text-amber-300/85" style={{ fontFamily: '"Orbitron", sans-serif' }}>
-                {CHAPTERS[chapterIdx].en}
-              </div>
-              <div className="mt-1 flex items-baseline gap-2.5">
-                <span className="text-2xl font-black text-amber-300" style={{ fontFamily: '"Orbitron", sans-serif' }}>
-                  {CHAPTERS[chapterIdx].no}
-                </span>
-                <span className="text-lg font-extrabold tracking-wide text-white sm:text-xl">
-                  {CHAPTERS[chapterIdx].title}
-                </span>
-              </div>
-              <div className="mt-1 text-xs leading-relaxed text-slate-200/90 sm:text-sm">
-                {CHAPTERS[chapterIdx].desc}
-              </div>
+            <div
+              key={`epic-s-${chapterIdx}`}
+              className="animate-epic-sub mt-4 text-sm font-medium tracking-wider text-slate-100/95 sm:text-lg"
+            >
+              {SCENES[chapterIdx].sub}
+            </div>
+            {/* 底部流光扫光线条 */}
+            <div className="relative mt-6 h-[2px] w-64 overflow-hidden rounded-full bg-white/15">
+              <div
+                key={`sweep-${chapterIdx}`}
+                className="animate-star-sweep absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-amber-300 to-transparent"
+              />
+            </div>
+            {/* 极简三颗星点指示器（可手动点切） */}
+            <div className="mt-4 flex items-center gap-2.5">
+              {SCENES.map((_, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => setChapterIdx(idx)}
+                  aria-label={`切换第 ${idx + 1} 幕`}
+                  className={`h-2 rounded-full transition-all duration-300 ${idx === chapterIdx ? 'w-8 bg-amber-300 shadow-[0_0_10px_#fbbf24]' : 'w-2 bg-white/35 hover:bg-white/60'}`}
+                />
+              ))}
             </div>
           </div>
 
