@@ -79,18 +79,17 @@ export function ForgotPasswordModal({
   const [busy, setBusy] = useState(false);
 
   const sendCode = async () => {
+    if (!account.trim() || !email.trim()) {
+      setErr('请同时填写登录账号和注册时绑定的邮箱进行核验');
+      return;
+    }
     setBusy(true); setErr(''); setSandboxHint('');
     try {
-      const r = await api.post<{ message: string; sandboxCode?: string; provider?: string }>('/auth/forgot-password', {
+      const r = await api.post<{ message: string; provider?: string }>('/auth/forgot-password', {
         account: account.trim(),
-        email: email.trim() || undefined,
+        email: email.trim(),
       });
-      if (r.sandboxCode) {
-        setSandboxHint(`演示沙盒模式（未配置邮箱发信密钥）：本次验证码为 ${r.sandboxCode}`);
-        setCode(r.sandboxCode);
-      } else {
-        setSandboxHint(r.message);
-      }
+      setSandboxHint(r.message);
       setStep(2);
     } catch (e) {
       setErr((e as Error).message);
@@ -117,7 +116,7 @@ export function ForgotPasswordModal({
     <Modal open={open} onClose={onClose} title="📧 邮箱验证码找回密码">
       <div className="space-y-3.5 text-sm">
         <div className="rounded-2xl bg-sky-50 p-3 text-xs text-sky-800">
-          已接入 <b>163 邮箱 SMTP</b> 真实发信；验证码将直达你的绑定邮箱，5~10 分钟内有效。
+          安全校验：仅允许向该账号<b>注册时已绑定的邮箱</b>发送 6 位验证码（10 分钟内有效，且需账号与绑定邮箱完全匹配）。
         </div>
         {step === 1 ? (
           <>
@@ -126,8 +125,8 @@ export function ForgotPasswordModal({
               <input className="input" placeholder="请输入你的账号名或 6 位 ID" value={account} onChange={(e) => setAccount(e.target.value)} />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-bold text-slate-600">接收验证码的邮箱（若注册时已填可留空）</label>
-              <input className="input" type="email" placeholder="name@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
+              <label className="mb-1 block text-xs font-bold text-slate-600">注册时绑定的安全邮箱（必填核验）</label>
+              <input className="input" type="email" placeholder="必须与注册时绑定的邮箱一致" value={email} onChange={(e) => setEmail(e.target.value)} />
             </div>
             {err && <div className="rounded-xl bg-rose-50 p-2.5 text-xs text-rose-600">{err}</div>}
             <button disabled={busy} onClick={sendCode} className="btn w-full bg-slate-900 py-3 text-white">

@@ -233,6 +233,13 @@ async function grandparentQuota() {
 }
 
 // ---------- 邮箱 SMTP 验证码服务（163 / QQ 邮箱，统一走 sec.sendEmail） ----------
+function maskEmail(email) {
+  const [local, domain] = String(email || '').split('@');
+  if (!local || !domain) return '***';
+  if (local.length <= 2) return `${local[0]}***@${domain}`;
+  return `${local.slice(0, 2)}***${local.slice(-2)}@${domain}`;
+}
+
 function validEmail(v) {
   const s = String(v || '').trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(s) || s.length > 100) {
@@ -305,14 +312,14 @@ app.post('/api/auth/send-code', wrap(async (req) => {
       </div>
     `,
   });
+  if (!mailRes.delivered) {
+    throw new HttpError(503, '服务器尚未配置邮箱发信环境变量（SMTP_USER / SMTP_PASS），暂无法发送验证码');
+  }
   return {
     ok: true,
-    delivered: mailRes.delivered,
+    delivered: true,
     provider: mailRes.provider,
-    sandboxCode: mailRes.delivered ? undefined : code,
-    message: mailRes.delivered
-      ? `验证码已发送至 ${email}，5 分钟内有效`
-      : `当前服务器未配置邮箱发信环境变量，沙盒测试验证码为 ${code}`,
+    message: `验证码已发送至 ${maskEmail(email)}，5 分钟内有效`,
   };
 }));
 
@@ -333,7 +340,7 @@ app.post('/api/auth/register', wrap(async (req, res) => {
   if (email && (await db.get('SELECT id FROM users WHERE lower(email) = ?', [email]))) {
     throw new HttpError(409, '该邮箱已被其他账号绑定，请更换邮箱或直接登录');
   }
-  if (email && (sec.isSmtpReady() || b.verifyCode)) {
+  if (email) {
     await verifyEmailCode(email, b.verifyCode, 'register');
   }
   const uidCode = await genUniqueCode('users', 'uid_code');
@@ -394,43 +401,63 @@ app.get('/api/auth/me', wrap(async (req) => {
   return { user: u, family, familyChildren, pendingFriends };
 }));
 
-// ---------- 邮箱验证码找回密码（163 / QQ SMTP） ----------
+// ---------- 邮箱验证码找回密码（强制核验已绑定邮箱 + 60 秒防刷 + 禁用明文回显） ----------
 app.post('/api/auth/forgot-password', wrap(async (req) => {
   const b = req.body || {};
   const acc = str(b.account, '账号或邮箱', 100);
-  const u = await db.get('SELECT * FROM users WHERE username = ? OR uid_code = ? OR email = ?', [acc, acc, acc]);
+  const u = await db.get('SELECT * FROM users WHERE username = ? OR uid_code = ? OR lower(email) = ?', [acc, acc, acc.toLowerCase()]);
   if (!u) throw new HttpError(404, '未找到对应的用户账号');
-  const email = String(b.email || u.email || '').trim().toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, '该账号未绑定邮箱，请输入有效的电子邮箱地址');
-  if (!u.email) {
-    await db.run('UPDATE users SET email = ? WHERE id = ?', [email, u.id]);
+
+  // 严禁未登录时临时绑定或覆盖邮箱：仅允许向账号原本已绑定的安全邮箱发信
+  const boundEmail = String(u.email || '').trim().toLowerCase();
+  if (!boundEmail) {
+    throw new HttpError(400, '该账号尚未绑定安全邮箱，无法通过邮箱自助找回密码');
   }
+
+  // 必须核验输入的邮箱与账号绑定邮箱完全一致（防止仅凭用户名越权重置或轰炸他人邮箱）
+  const inputEmail = validEmail(b.email || (acc.includes('@') ? acc : ''));
+  if (inputEmail !== boundEmail) {
+    throw new HttpError(400, '输入的邮箱与该账号绑定的安全邮箱不一致，请核对后重试');
+  }
+
+  // 60 秒防刷冷却
+  const last = await db.get(
+    `SELECT created_at FROM email_codes WHERE email = ? AND purpose = 'reset_password' ORDER BY id DESC LIMIT 1`,
+    [boundEmail]
+  );
+  if (last) {
+    const diffMs = Date.now() - new Date(last.created_at.replace(' ', 'T')).getTime();
+    if (diffMs >= 0 && diffMs < 60 * 1000) {
+      throw new HttpError(429, `发送过于频繁，请 ${Math.ceil((60000 - diffMs) / 1000)} 秒后再试`);
+    }
+  }
+
   const code = String(100000 + Math.floor(Math.random() * 900000));
   const nowDate = new Date();
   const expiresAt = db.fmt(new Date(nowDate.getTime() + 10 * 60 * 1000));
   await db.run(
     'INSERT INTO email_codes (email, username, code, purpose, expires_at, used, created_at) VALUES (?,?,?,?,?,0,?)',
-    [email, u.username, code, 'reset_password', expiresAt, db.fmt(nowDate)]
+    [boundEmail, u.username, code, 'reset_password', expiresAt, db.fmt(nowDate)]
   );
   const mailRes = await sec.sendEmail({
-    to: email,
+    to: boundEmail,
     subject: '【星愿积分屋】找回密码验证码',
-    text: `您好 ${u.name}，您的星愿积分屋找回密码验证码为：${code}（10 分钟内有效）。`,
-    html: `<div style="font-family:sans-serif;padding:20px;background:#f8fafc;border-radius:12px;">
-      <h2 style="color:#1e3a8a;">✦ 星愿积分屋 · 安全验证</h2>
-      <p>您好 <b>${u.name}</b>，您正在重置账号 <code>${u.username}</code> 的密码：</p>
-      <div style="font-size:28px;font-weight:bold;letter-spacing:6px;color:#d97706;padding:12px 0;">${code}</div>
-      <p style="color:#64748b;font-size:12px;">验证码 10 分钟内有效，如非本人操作请忽略本邮件。</p>
+    text: `您好 ${u.name}，您的星愿积分屋找回密码验证码为：${code}（10 分钟内有效，请勿泄露）。`,
+    html: `<div style="font-family:'Microsoft YaHei',sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:16px;background:#fafcff;">
+      <h2 style="margin:0 0 8px;color:#1e3a8a;">✦ 星愿积分屋 · 安全验证</h2>
+      <p style="color:#475569;font-size:14px;">您好 <b>${u.name}</b>，您正在重置账号 <code>${u.username}</code> 的密码：</p>
+      <div style="margin:20px 0;padding:16px;text-align:center;font-size:32px;font-weight:900;letter-spacing:8px;color:#d97706;background:#fffbeb;border-radius:12px;border:1px dashed #f59e0b;">${code}</div>
+      <p style="color:#64748b;font-size:12px;">验证码 <b>10 分钟内有效</b>，如非本人操作请忽略本邮件。</p>
     </div>`,
   });
+  if (!mailRes.delivered) {
+    throw new HttpError(503, '服务器尚未配置邮箱发信服务（SMTP_USER / SMTP_PASS），暂无法发送找回密码邮件');
+  }
   return {
     ok: true,
     provider: mailRes.provider,
-    delivered: mailRes.delivered,
-    sandboxCode: mailRes.delivered ? undefined : code,
-    message: mailRes.delivered
-      ? `验证码已发送至 ${email}，请查收邮箱`
-      : `当前未配置 163/QQ SMTP 环境变量，已自动开启沙盒演示模式（验证码：${code}）`,
+    delivered: true,
+    message: `验证码已发送至绑定邮箱 ${maskEmail(boundEmail)}，10 分钟内有效`,
   };
 }));
 

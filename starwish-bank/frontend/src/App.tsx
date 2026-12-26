@@ -627,12 +627,11 @@ function AuthScreen({ onAuthed }: { onAuthed: (u: User, isNew: boolean) => void 
     }
     setCodeSending(true); setErr(''); setCodeHint('');
     try {
-      const r = await api.post<{ message: string; sandboxCode?: string }>('/auth/send-code', {
+      const r = await api.post<{ message: string }>('/auth/send-code', {
         email: mail,
         purpose: 'register',
       });
       setCodeHint(r.message);
-      if (r.sandboxCode) setVerifyCode(r.sandboxCode);
       setCodeCooldown(60);
     } catch (e) {
       setErr((e as Error).message);
