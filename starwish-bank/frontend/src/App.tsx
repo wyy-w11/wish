@@ -509,6 +509,20 @@ function AuthScreen({ onAuthed }: { onAuthed: (u: User, isNew: boolean) => void 
   const [role, setRole] = useState<'child' | 'parent' | 'grandparent' | 'friend'>('child');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const [chapterIdx, setChapterIdx] = useState(0);
+
+  const CHAPTERS = [
+    { no: '01', en: 'CHAPTER I · HABIT & HANDS-ON', title: '把坚持变成习惯', desc: '自主打卡、点亮成长星球，让自律与动手能力像呼吸一样自然。' },
+    { no: '02', en: 'CHAPTER II · FAMILY WARMTH', title: '把陪伴写进日常', desc: '亲子双人协力、全家心愿众筹，让每一份责任与爱都有回响。' },
+    { no: '03', en: 'CHAPTER III · REAL FINANCE', title: '把财商装进口袋', desc: '真实储蓄、模拟基金与信用启蒙，从小读懂时间与价值的力量。' },
+  ];
+
+  useEffect(() => {
+    const id = setInterval(() => {
+      setChapterIdx((i) => (i + 1) % 3);
+    }, 4400);
+    return () => clearInterval(id);
+  }, []);
 
   const submitLogin = async () => {
     setBusy(true); setErr('');
@@ -590,27 +604,56 @@ function AuthScreen({ onAuthed }: { onAuthed: (u: User, isNew: boolean) => void 
               <br />
               让自律成自然。
             </h1>
-            <p className="max-w-xl text-sm leading-relaxed text-slate-100/90 sm:text-base">
-              让积分换奖不再是机械的任务打卡，而是润物细无声的好习惯养成。在亲子共育与全家温情陪伴中，全面培养孩子的
-              <b className="text-amber-200">自律意识、家庭责任感、动手实践力与真实财商思维</b>。
+            <p className="max-w-lg text-sm leading-relaxed text-slate-100/90 sm:text-base">
+              把成长变成星光，把日常过成童话——在陪伴中种下
+              <b className="text-amber-200">自律、责任与财商</b>的种子。
             </p>
           </div>
 
-          {/* 三栏星光磨砂琉璃价值卡片 */}
-          <div className="grid grid-cols-1 gap-2.5 rounded-3xl border border-white/15 bg-slate-950/55 p-3.5 backdrop-blur-xl sm:grid-cols-3 sm:gap-3 sm:p-4">
-            {[
-              { no: '01', title: '自律与动手', desc: '分级智能打卡 · 成长星球养成 · 习惯自然内化' },
-              { no: '02', title: '家庭责任感', desc: '亲子双人协力 · 心愿全家众筹 · 隔代温情陪伴' },
-              { no: '03', title: '真实财商课', desc: '真实利率储蓄 · 模拟基金波动 · 信用借贷启蒙' },
-            ].map((item) => (
-              <div key={item.no} className="rounded-2xl border border-white/10 bg-white/[0.04] p-3">
-                <div className="text-[11px] font-bold tracking-widest text-amber-300/90" style={{ fontFamily: '"Orbitron", sans-serif' }}>
-                  {item.no}
-                </div>
-                <div className="mt-1 text-sm font-extrabold text-white">{item.title}</div>
-                <div className="mt-1 text-[11px] leading-relaxed text-slate-300/90">{item.desc}</div>
+          {/* 电影分镜式 01 → 02 → 03 自动转场展示卡 */}
+          <div className="rounded-3xl border border-white/15 bg-slate-950/60 p-4 backdrop-blur-xl sm:p-5">
+            <div className="mb-3 flex items-center gap-2">
+              {CHAPTERS.map((ch, idx) => {
+                const active = idx === chapterIdx;
+                return (
+                  <button
+                    key={ch.no}
+                    type="button"
+                    onClick={() => setChapterIdx(idx)}
+                    className="group flex flex-1 flex-col gap-1.5 text-left"
+                  >
+                    <div className="flex items-center justify-between text-[11px] font-bold tracking-widest" style={{ fontFamily: '"Orbitron", sans-serif' }}>
+                      <span className={active ? 'text-amber-300' : 'text-slate-400 group-hover:text-slate-200'}>{ch.no}</span>
+                      <span className={`hidden text-[10px] sm:inline ${active ? 'text-white' : 'text-slate-400'}`}>{ch.title}</span>
+                    </div>
+                    <div className="h-1 w-full overflow-hidden rounded-full bg-white/15">
+                      {active ? (
+                        <div key={`bar-${chapterIdx}`} className="animate-cinema-bar h-full rounded-full bg-gradient-to-r from-amber-300 via-yellow-200 to-sky-300" />
+                      ) : (
+                        <div className={`h-full rounded-full ${idx < chapterIdx ? 'w-full bg-amber-300/40' : 'w-0'}`} />
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div key={`chap-${chapterIdx}`} className="animate-cinema-slide min-h-[76px] pt-1">
+              <div className="text-[10px] font-bold tracking-[0.22em] text-amber-300/85" style={{ fontFamily: '"Orbitron", sans-serif' }}>
+                {CHAPTERS[chapterIdx].en}
               </div>
-            ))}
+              <div className="mt-1 flex items-baseline gap-2.5">
+                <span className="text-2xl font-black text-amber-300" style={{ fontFamily: '"Orbitron", sans-serif' }}>
+                  {CHAPTERS[chapterIdx].no}
+                </span>
+                <span className="text-lg font-extrabold tracking-wide text-white sm:text-xl">
+                  {CHAPTERS[chapterIdx].title}
+                </span>
+              </div>
+              <div className="mt-1 text-xs leading-relaxed text-slate-200/90 sm:text-sm">
+                {CHAPTERS[chapterIdx].desc}
+              </div>
+            </div>
           </div>
 
           {/* 底部设计团队署名栏 */}

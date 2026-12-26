@@ -18,6 +18,23 @@ html {
 html.mobile-mode {
   font-size: 14px !important; /* 手动开启手机模式时统一紧凑字号 */
 }
+
+@keyframes cinemaFadeSlide {
+  0% { opacity: 0; transform: translateY(14px) scale(0.985); filter: blur(4px); }
+  14% { opacity: 1; transform: translateY(0) scale(1); filter: blur(0); }
+  88% { opacity: 1; transform: translateY(0) scale(1); filter: blur(0); }
+  100% { opacity: 0; transform: translateY(-10px) scale(0.99); filter: blur(3px); }
+}
+@keyframes cinemaBarFill {
+  from { width: 0%; }
+  to { width: 100%; }
+}
+.animate-cinema-slide {
+  animation: cinemaFadeSlide 4.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.animate-cinema-bar {
+  animation: cinemaBarFill 4.4s linear forwards;
+}
 html, body, #root {
   min-height: 100%;
 }
