@@ -449,13 +449,13 @@ export default function App() {
             </aside>
           )}
 
-          {/* 移动端抽屉 */}
+          {/* 移动端抽屉（强制实底高对比，避免底层深色卡片透色导致文字看不清） */}
           {mobileNavOpen && (
-            <div className={`fixed inset-0 z-50 flex ${mobileMode ? '' : 'lg:hidden'}`}>
-              <div className={`h-full w-72 border-r shadow-2xl backdrop-blur-xl ${styleCfg.sidebar}`}>
+            <div className={`fixed inset-0 z-50 flex overscroll-none ${mobileMode ? '' : 'lg:hidden'}`}>
+              <div className={`h-full w-72 overflow-y-auto overscroll-contain border-r shadow-2xl ${styleCfg.isDark ? 'bg-slate-950 text-slate-100' : 'bg-white text-slate-800'} ${styleCfg.sidebar}`}>
                 {sidebarContent}
               </div>
-              <div className="flex-1 bg-black/40" onClick={() => setMobileNavOpen(false)} />
+              <div className="flex-1 bg-black/50 backdrop-blur-[2px]" onClick={() => setMobileNavOpen(false)} />
             </div>
           )}
 
@@ -483,9 +483,9 @@ export default function App() {
           </main>
         </div>
 
-        {/* 手机模式专属底部导航栏（单手大拇指一键切换） */}
+        {/* 手机模式专属底部导航栏（实底高对比 + 单手大拇指一键切换） */}
         {mobileMode && navItems.length > 1 && (
-          <nav className={`fixed bottom-0 left-0 right-0 z-40 border-t backdrop-blur-xl ${styleCfg.sidebar}`}>
+          <nav className={`fixed bottom-0 left-0 right-0 z-40 border-t shadow-[0_-4px_20px_rgba(0,0,0,0.08)] ${styleCfg.isDark ? 'bg-slate-950 text-slate-100' : 'bg-white text-slate-800'} ${styleCfg.sidebar}`}>
             <div className="mx-auto flex max-w-[480px] items-center justify-around px-1 py-1.5">
               {navItems.slice(0, 5).map((item) => {
                 const active = activeTab === item.id;
