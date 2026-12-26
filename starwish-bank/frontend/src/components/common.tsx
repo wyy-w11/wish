@@ -86,21 +86,53 @@ export function Progress({ value, className = 'h-3', barClass = 'bg-gradient-to-
   );
 }
 
+let openModalCount = 0;
+
 export function Modal({ open, onClose, title, children, wide = false }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; wide?: boolean }) {
   useEffect(() => {
+    if (!open) return;
     const h = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', h);
-    return () => window.removeEventListener('keydown', h);
-  }, [onClose]);
+
+    // 锁定底层主页面滚动（兼容多层嵌套弹窗与手机端穿透滑动）
+    openModalCount += 1;
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    if (openModalCount === 1) {
+      document.body.style.overflow = 'hidden';
+      document.documentElement.style.overflow = 'hidden';
+    }
+
+    return () => {
+      window.removeEventListener('keydown', h);
+      openModalCount = Math.max(0, openModalCount - 1);
+      if (openModalCount === 0) {
+        document.body.style.overflow = prevBodyOverflow || '';
+        document.documentElement.style.overflow = prevHtmlOverflow || '';
+      }
+    };
+  }, [open, onClose]);
+
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm" onClick={onClose}>
-      <div className={`animate-pop w-full ${wide ? 'max-w-2xl' : 'max-w-md'} rounded-4xl bg-white p-6 shadow-2xl`} onClick={(e) => e.stopPropagation()}>
-        <div className="mb-4 flex items-center justify-between">
-          <h3 className="text-xl font-bold">{title}</h3>
-          <button onClick={onClose} className="rounded-full p-1 hover:bg-slate-100"><X className="h-5 w-5" /></button>
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-3 sm:p-4 backdrop-blur-sm overscroll-none"
+      onClick={onClose}
+    >
+      <div
+        className={`animate-pop flex max-h-[88dvh] w-full flex-col overflow-hidden ${wide ? 'max-w-2xl' : 'max-w-md'} rounded-3xl sm:rounded-4xl bg-white shadow-2xl`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex shrink-0 items-center justify-between border-b border-slate-100 px-5 py-3.5 sm:px-6 sm:py-4">
+          <h3 className="text-lg sm:text-xl font-bold pr-2">{title}</h3>
+          <button onClick={onClose} className="shrink-0 rounded-full p-1.5 hover:bg-slate-100"><X className="h-5 w-5" /></button>
         </div>
-        {children}
+        <div
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6 sm:py-5 scrollbar-thin"
+          style={{ WebkitOverflowScrolling: 'touch' }}
+        >
+          {children}
+        </div>
       </div>
     </div>
   );

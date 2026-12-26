@@ -12,6 +12,7 @@ import { ChatModal, FamilyModal, FriendRequestModal } from './components/SocialM
 import { AccountSecurityModal, ForgotPasswordModal, LegalModal } from './components/SecurityComplianceModals';
 import PortalIntro from './components/PortalIntro';
 import AnimatedBackdrop from './components/AnimatedBackdrop';
+import MagicCursor from './components/MagicCursor';
 import ChildView from './views/ChildView';
 import ParentView from './views/ParentView';
 import GrandparentView from './views/GrandparentView';
@@ -207,6 +208,7 @@ export default function App() {
   if (!user) {
     return (
       <>
+        <MagicCursor />
         <AuthScreen
           onAuthed={(u, isNew) => {
             setApiUser(u.id);
@@ -337,6 +339,7 @@ export default function App() {
 
   return (
     <AppCtx.Provider value={{ user, refreshKey, refresh, toast }}>
+      <MagicCursor />
       {showIntro && <PortalIntro styleId={visualStyle} userName={user.name} onDone={() => setShowIntro(false)} />}
 
       <div className={`relative min-h-screen transition-all duration-500 ${styleCfg.cssClass} ${isSenior ? 'senior-mode' : ''}`}>
